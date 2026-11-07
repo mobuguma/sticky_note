@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Sticky Note 앱 아이콘 원본. `npx tauri icon app-icon.svg`로 src-tauri/icons/를 만든다. -->
+  <defs>
+    <clipPath id="paper">
+      <rect x="96" y="96" width="832" height="832" rx="104" />
+    </clipPath>
+  </defs>
+
+  <!-- 그림자 -->
+  <rect x="112" y="124" width="832" height="832" rx="104" fill="#000" opacity="0.18" />
+
+  <!-- 메모지 -->
+  <g clip-path="url(#paper)">
+    <rect x="96" y="96" width="832" height="832" fill="#fff4a8" />
+    <!-- 헤더 띠 -->
+    <rect x="96" y="96" width="832" height="190" fill="#f2d64b" />
+  </g>
+  <rect x="96" y="96" width="832" height="832" rx="104" fill="none" stroke="#d9b92e" stroke-width="16" />
+
+  <!-- 체크된 줄 -->
+  <rect x="226" y="408" width="150" height="150" rx="34" fill="#7a6a2a" />
+  <path d="M258 486 L 292 522 L 346 446" fill="none" stroke="#fff4a8" stroke-width="30"
+        stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="430" y="452" width="370" height="62" rx="31" fill="#cbb862" />
+
+  <!-- 체크 안 된 줄 -->
+  <rect x="241" y="643" width="120" height="120" rx="28" fill="none" stroke="#7a6a2a" stroke-width="30" />
+  <rect x="430" y="672" width="290" height="62" rx="31" fill="#7a6a2a" opacity="0.75" />
+</svg>

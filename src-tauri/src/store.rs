@@ -135,6 +135,24 @@ impl Data {
     }
 }
 
+/// `notes.backup-YYYYMMDD.json`을 날짜순으로 정렬해 최근 `keep`개만 남긴다.
+fn prune_backups(dir: &Path, keep: usize) -> std::io::Result<()> {
+    let mut backups: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("notes.backup-") && n.ends_with(".json"))
+        })
+        .collect();
+    backups.sort(); // 이름에 날짜가 YYYYMMDD로 들어 있어 이름순 = 날짜순
+    let excess = backups.len().saturating_sub(keep);
+    for old in &backups[..excess] {
+        std::fs::remove_file(old)?;
+    }
+    Ok(())
+}
+
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchHit {
@@ -316,6 +334,24 @@ impl Store {
         }
     }
 
+    /// 오늘 날짜의 백업(`notes.backup-YYYYMMDD.json`)이 없으면 만들고, 오래된 백업은 `keep`개만 남긴다.
+    /// 백업을 새로 만들었으면 true.
+    pub fn backup_daily(&self, today: chrono::NaiveDate, keep: usize) -> std::io::Result<bool> {
+        let dir = self.path.parent().unwrap_or(Path::new("."));
+        let target = dir.join(format!("notes.backup-{}.json", today.format("%Y%m%d")));
+        let mut created = false;
+        if !target.exists() {
+            // 아직 저장되지 않은 변경이 있으면 먼저 써서 최신 상태를 백업한다.
+            self.flush();
+            if self.path.exists() {
+                std::fs::copy(&self.path, &target)?;
+                created = true;
+            }
+        }
+        prune_backups(dir, keep)?;
+        Ok(created)
+    }
+
     /// 디바운스 저장 스레드를 띄운다.
     pub fn spawn_saver(self: &Arc<Self>) {
         let store = Arc::clone(self);
@@ -491,6 +527,37 @@ mod tests {
         assert!(s.starts_with('…') && s.ends_with('…'));
         assert!(s.contains("찾는말"));
         assert!(s.chars().count() < 50);
+    }
+
+    #[test]
+    fn daily_backup_once_per_day_and_keeps_last_seven() {
+        let dir = temp_dir("backup");
+        let store = Store::load(&dir);
+        store.update(|d| {
+            d.notes.push(sample("A"));
+            true
+        });
+        // 아직 파일로 쓰이지 않은 변경도 백업에 들어가야 한다.
+        let day = |n: u32| chrono::NaiveDate::from_ymd_opt(2026, 11, n).unwrap();
+        assert!(store.backup_daily(day(1), 7).unwrap());
+        let first = std::fs::read_to_string(dir.join("notes.backup-20261101.json")).unwrap();
+        assert!(first.contains("\"id\": \"A\""));
+        assert!(!store.backup_daily(day(1), 7).unwrap(), "같은 날에는 다시 만들지 않는다");
+
+        for n in 2..=9 {
+            store.backup_daily(day(n), 7).unwrap();
+        }
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("notes.backup-"))
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), 7);
+        assert_eq!(names.first().unwrap(), "notes.backup-20261103.json", "가장 오래된 것부터 지운다");
+        assert_eq!(names.last().unwrap(), "notes.backup-20261109.json");
+        assert!(dir.join(FILE_NAME).exists(), "본 파일은 지우지 않는다");
     }
 
     #[test]

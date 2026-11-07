@@ -417,6 +417,21 @@ fn diag(windows: State<NoteWindows>, id: String) -> Option<desktop_layer::Diag> 
     Some(desktop_layer::diag(desktop_layer::hwnd_from_raw(h), desktop_layer::Mode::from_env()))
 }
 
+/// 하루 한 번 notes.json을 백업한다(최근 7개 보관). 시작할 때 한 번, 그 뒤로 1시간마다 날짜를 확인한다.
+const BACKUP_KEEP: usize = 7;
+
+fn spawn_daily_backup(store: Arc<Store>) {
+    std::thread::spawn(move || loop {
+        let today = chrono::Local::now().date_naive();
+        match store.backup_daily(today, BACKUP_KEEP) {
+            Ok(true) => log(format!("backup: created for {today}")),
+            Ok(false) => {}
+            Err(e) => log(format!("backup: failed: {e}")),
+        }
+        std::thread::sleep(std::time::Duration::from_secs(60 * 60));
+    });
+}
+
 fn shutdown(app: &AppHandle) {
     let store = app.state::<Arc<Store>>();
     let windows = app.state::<NoteWindows>();
@@ -465,6 +480,7 @@ pub fn run() {
 
             let store = Store::load(&dir);
             store.spawn_saver();
+            spawn_daily_backup(store.clone());
             app.manage(store.clone());
 
             let purged = store.update(|d| {
