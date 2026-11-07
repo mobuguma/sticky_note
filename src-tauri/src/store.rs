@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use crate::log;
 
 const DEBOUNCE: Duration = Duration::from_millis(500);
+
+/// 노트 색상(파스텔 6색). 실제 색 값은 프론트 CSS(`:root[data-color=…]`)에 있다.
+pub const COLORS: [&str; 6] = ["yellow", "pink", "blue", "green", "purple", "gray"];
 pub const FILE_NAME: &str = "notes.json";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -75,6 +78,18 @@ impl Data {
     /// 휴지통에 있지 않은 노트
     pub fn live_notes(&self) -> impl Iterator<Item = &Note> {
         self.notes.iter().filter(|n| n.deleted_at.is_none())
+    }
+
+    /// 노트 색을 바꾸고, 새 노트가 이어받을 "마지막 색"으로 기억한다.
+    /// 허용된 색이 아니거나 노트가 없으면 false.
+    pub fn set_color(&mut self, id: &str, color: &str) -> bool {
+        if !COLORS.contains(&color) {
+            return false;
+        }
+        let Some(n) = self.note_mut(id) else { return false };
+        n.color = color.to_string();
+        self.settings.last_color = color.to_string();
+        true
     }
 
     /// 휴지통에 있는 노트. 최근에 지운 것부터.
@@ -363,6 +378,20 @@ mod tests {
         assert_eq!(d.purge_trash(now, chrono::Duration::days(30)), 1);
         assert!(d.note("A").is_none(), "30일 지난 노트는 영구 삭제");
         assert!(d.note("B").is_some(), "30일 안 된 노트는 남는다");
+    }
+
+    #[test]
+    fn set_color_updates_note_and_last_color() {
+        let mut d = Data::default();
+        d.notes.push(sample("A"));
+        assert!(d.set_color("A", "pink"));
+        assert_eq!(d.note("A").unwrap().color, "pink");
+        assert_eq!(d.settings.last_color, "pink");
+
+        assert!(!d.set_color("A", "red"), "목록에 없는 색은 거부");
+        assert!(!d.set_color("NOPE", "blue"), "없는 노트는 거부");
+        assert_eq!(d.note("A").unwrap().color, "pink");
+        assert_eq!(d.settings.last_color, "pink");
     }
 
     #[test]

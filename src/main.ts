@@ -127,6 +127,32 @@ async function main() {
     invoke("new_note", { near: noteId });
   });
 
+  // 색상: 버튼을 누르면 6색 팔레트가 열리고, 고르면 바로 적용·저장된다.
+  const palette = $("palette");
+  const markCurrent = () =>
+    palette.querySelectorAll<HTMLElement>(".swatch").forEach((s) => {
+      s.classList.toggle("current", s.dataset.color === document.documentElement.dataset.color);
+    });
+  const closePalette = () => (palette.hidden = true);
+  $("color-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    markCurrent();
+    palette.hidden = !palette.hidden;
+  });
+  palette.addEventListener("click", (e) => {
+    const color = (e.target as HTMLElement).closest<HTMLElement>(".swatch")?.dataset.color;
+    if (!color) return;
+    document.documentElement.dataset.color = color;
+    invoke("set_color", { id: noteId, color });
+    closePalette();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (!palette.hidden && !(e.target as HTMLElement).closest("#palette, #color-btn")) closePalette();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePalette();
+  });
+
   // 휴지통으로: 입력 중인 내용을 먼저 저장한 뒤 지운다(빈 노트는 바로 삭제).
   $("close-btn").addEventListener("click", async () => {
     await flush();

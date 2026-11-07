@@ -1,6 +1,7 @@
 :root {
   --paper: #fff4a8;
   --bar: #f5e57e;
+  --accent: #e2c23a;
   --ink: #3a3420;
   --muted: rgba(58, 52, 32, 0.45);
   font-family: "Segoe UI", "Malgun Gothic", sans-serif;
@@ -8,12 +9,12 @@
   color: var(--ink);
 }
 
-/* 노트 색상 (2단계에서 선택 UI 추가) */
-:root[data-color="pink"] { --paper: #ffd6e0; --bar: #f9bfcf; }
-:root[data-color="blue"] { --paper: #cfeaff; --bar: #b5ddfb; }
-:root[data-color="green"] { --paper: #d9f5c5; --bar: #c3eaa8; }
-:root[data-color="purple"] { --paper: #e6dcff; --bar: #d4c6fb; }
-:root[data-color="gray"] { --paper: #ecebe7; --bar: #dcdad3; }
+/* 노트 색상: paper=본문, bar=헤더, accent=헤더 색 점·팔레트 테두리 */
+:root[data-color="pink"] { --paper: #ffd6e0; --bar: #f9bfcf; --accent: #ec8aa7; }
+:root[data-color="blue"] { --paper: #cfeaff; --bar: #b5ddfb; --accent: #62aee8; }
+:root[data-color="green"] { --paper: #d9f5c5; --bar: #c3eaa8; --accent: #7cc451; }
+:root[data-color="purple"] { --paper: #e6dcff; --bar: #d4c6fb; --accent: #9f86e6; }
+:root[data-color="gray"] { --paper: #ecebe7; --bar: #dcdad3; --accent: #a5a297; }
 
 html,
 body {
@@ -197,3 +198,56 @@ body {
 .note .ProseMirror > :is(h1, h2) + * {
   margin-top: 0.55em;
 }
+
+/* ── 색상 선택 ─────────────────────────── */
+.bar .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+.palette {
+  position: absolute;
+  top: 28px;
+  right: 6px;
+  z-index: 10;
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #fffdf6;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.palette[hidden] {
+  display: none;
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.swatch:hover {
+  transform: scale(1.12);
+}
+
+/* 현재 색: 진한 테두리 */
+.swatch.current {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.swatch[data-color="yellow"] { background: #fff4a8; border-color: #e2c23a; }
+.swatch[data-color="pink"] { background: #ffd6e0; border-color: #ec8aa7; }
+.swatch[data-color="blue"] { background: #cfeaff; border-color: #62aee8; }
+.swatch[data-color="green"] { background: #d9f5c5; border-color: #7cc451; }
+.swatch[data-color="purple"] { background: #e6dcff; border-color: #9f86e6; }
+.swatch[data-color="gray"] { background: #ecebe7; border-color: #a5a297; }

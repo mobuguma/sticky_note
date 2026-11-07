@@ -11,9 +11,18 @@
     <div class="note" id="note">
       <header class="bar" id="bar">
         <span class="spacer"></span>
+        <button id="color-btn" title="색상"><span class="dot"></span></button>
         <button id="new-btn" title="새 노트">＋</button>
         <button id="close-btn" title="노트 삭제 — 트레이 메뉴 › 최근 삭제에서 복구할 수 있어요">×</button>
       </header>
+      <div class="palette" id="palette" role="menu" aria-label="노트 색상" hidden>
+        <button class="swatch" data-color="yellow" title="노랑"></button>
+        <button class="swatch" data-color="pink" title="분홍"></button>
+        <button class="swatch" data-color="blue" title="하늘"></button>
+        <button class="swatch" data-color="green" title="연두"></button>
+        <button class="swatch" data-color="purple" title="보라"></button>
+        <button class="swatch" data-color="gray" title="회색"></button>
+      </div>
       <div class="body" id="body">
         <div id="editor"></div>
       </div>

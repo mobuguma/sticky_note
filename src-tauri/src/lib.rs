@@ -47,7 +47,8 @@ fn new_note_record(app: &AppHandle, store: &Store, near: Option<&str>, content: 
     let offset = (CASCADE * scale) as i32;
     let (x, y, width, height, color) = store.read(|d| {
         match near.and_then(|id| d.note(id)) {
-            Some(n) => (n.x + offset, n.y + offset, n.width, n.height, n.color.clone()),
+            // 새 노트는 옆 노트가 아니라 마지막으로 고른 색을 이어받는다(기획서 4.4).
+            Some(n) => (n.x + offset, n.y + offset, n.width, n.height, d.settings.last_color.clone()),
             None => (
                 (200.0 * scale) as i32,
                 (200.0 * scale) as i32,
@@ -76,6 +77,12 @@ fn new_note_record(app: &AppHandle, store: &Store, near: Option<&str>, content: 
 #[tauri::command]
 fn get_note(store: State<Arc<Store>>, id: String) -> Option<Note> {
     store.read(|d| d.note(&id).cloned())
+}
+
+/// 노트 색을 바꾼다. 허용된 색(store::COLORS)이 아니면 무시한다.
+#[tauri::command]
+fn set_color(store: State<Arc<Store>>, id: String, color: String) -> bool {
+    store.update(|d| d.set_color(&id, &color))
 }
 
 #[tauri::command]
@@ -356,7 +363,7 @@ pub fn run() {
             None,
         ))
         .manage(NoteWindows::default())
-        .invoke_handler(tauri::generate_handler![get_note, set_content, new_note, delete_note, raise_note, drag_begin, drag_move, drag_end, diag])
+        .invoke_handler(tauri::generate_handler![get_note, set_content, set_color, new_note, delete_note, raise_note, drag_begin, drag_move, drag_end, diag])
         .setup(|app| {
             let dir = std::env::var_os("STICKY_DATA_DIR")
                 .map(PathBuf::from)
