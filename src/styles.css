@@ -6,7 +6,6 @@
   --bar: #f3d483;
   --accent: #d6a94b;
   --pin: #d9765a;
-  --line: #5b4a32; /* 일러스트 외곽선: 고양이 선 색에 맞춘 따뜻한 진갈색 */
   --ink: #4e4030;
   --muted: rgba(78, 64, 48, 0.45);
   --shadow: rgba(92, 62, 30, 0.2);
@@ -333,6 +332,8 @@ body {
 }
 
 .pin .pin-shadow { fill: rgba(92, 62, 30, 0.22); }
-.pin .pin-head { fill: var(--pin); stroke: var(--line); stroke-width: 1.4; }
-.pin .pin-cap { fill: color-mix(in srgb, var(--pin) 62%, white); stroke: var(--line); stroke-width: 1.1; }
+/* 외곽선 없이 면과 색만으로: 오른쪽 아래가 조금 진한 테두리(rim) 위에 머리(head)를 왼쪽 위로 살짝 비켜 얹어 입체감을 낸다 */
+.pin .pin-rim { fill: color-mix(in srgb, var(--pin) 78%, #3b2a18); }
+.pin .pin-head { fill: var(--pin); }
+.pin .pin-cap { fill: color-mix(in srgb, var(--pin) 55%, white); }
 .pin .pin-shine { fill: none; stroke: #fff; stroke-width: 1.4; stroke-linecap: round; opacity: 0.9; }
