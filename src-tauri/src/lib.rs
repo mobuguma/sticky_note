@@ -174,9 +174,10 @@ fn restore_note_from_main(app: &AppHandle, id: String) {
 }
 
 fn build_tray_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
     let store = app.state::<Arc<Store>>();
+    let autostart_on = store.read(|d| d.settings.autostart);
     let trashed: Vec<(String, String)> = store.read(|d| {
         d.trashed()
             .into_iter()
@@ -208,9 +209,45 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
             &PredefinedMenuItem::separator(app)?,
             &trash_menu,
             &PredefinedMenuItem::separator(app)?,
+            &CheckMenuItem::with_id(app, "autostart", "Windows 시작 시 실행", true, autostart_on, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?,
         ],
     )
+}
+
+/// 자동 실행을 OS에 실제로 반영해도 되는 실행인지: 릴리스 빌드 + 실제 데이터 폴더일 때만.
+/// (개발·테스트 빌드가 시작 프로그램을 자기 exe 경로로 바꿔 놓지 않도록)
+fn autostart_managed() -> bool {
+    !cfg!(debug_assertions) && std::env::var_os("STICKY_DATA_DIR").is_none()
+}
+
+/// 설정값을 Windows 시작 프로그램(HKCU Run)에 반영한다. exe 위치가 바뀌었으면 새 경로로 다시 등록된다.
+fn apply_autostart(app: &AppHandle, on: bool) {
+    if !autostart_managed() {
+        log(format!("autostart: {on} (dev/test run, registry untouched)"));
+        return;
+    }
+    use tauri_plugin_autostart::ManagerExt;
+    let launcher = app.autolaunch();
+    let result = if on { launcher.enable() } else { launcher.disable() };
+    match result {
+        Ok(()) => log(format!("autostart: {}", if on { "enabled" } else { "disabled" })),
+        Err(e) => log(format!("autostart: failed to set {on}: {e}")),
+    }
+}
+
+/// 트레이에서 자동 실행을 켜고 끈다.
+fn toggle_autostart(app: &AppHandle) {
+    let store = app.state::<Arc<Store>>();
+    let mut on = false;
+    store.update(|d| {
+        d.settings.autostart = !d.settings.autostart;
+        on = d.settings.autostart;
+        true
+    });
+    apply_autostart(app, on);
+    refresh_tray_menu(app);
 }
 
 /// 휴지통 내용이 바뀌면 트레이 메뉴를 다시 만든다. 메인 스레드에서 호출한다.
@@ -238,6 +275,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             match id {
                 "new" => spawn_new_note_from_main(app),
                 "quit" => quit_app(app, "tray menu"),
+                "autostart" => toggle_autostart(app),
                 _ => {
                     if let Some(note_id) = id.strip_prefix(RESTORE_PREFIX) {
                         restore_note_from_main(app, note_id.to_string());
@@ -313,6 +351,10 @@ pub fn run() {
             spawn_new_note_from_main(app);
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .manage(NoteWindows::default())
         .invoke_handler(tauri::generate_handler![get_note, set_content, new_note, delete_note, raise_note, drag_begin, drag_move, drag_end, diag])
         .setup(|app| {
@@ -347,6 +389,7 @@ pub fn run() {
             for note in store.read(|d| d.live_notes().cloned().collect::<Vec<_>>()) {
                 windows.open(handle, &note);
             }
+            apply_autostart(handle, store.read(|d| d.settings.autostart));
             setup_tray(app)?;
             note_windows::spawn_watchdog(handle.clone(), store);
             Ok(())
