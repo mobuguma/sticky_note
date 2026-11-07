@@ -1,20 +1,25 @@
+@import "pretendard/dist/web/variable/pretendardvariable.css";
+
 :root {
   --paper: #fff4a8;
   --bar: #f5e57e;
   --accent: #e2c23a;
+  --pin: #e5483f;
   --ink: #3a3420;
   --muted: rgba(58, 52, 32, 0.45);
-  font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+  /* 종이 결: 아주 옅은 노이즈 */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.08 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  font-family: "Pretendard Variable", "Malgun Gothic", sans-serif;
   font-size: 14px;
   color: var(--ink);
 }
 
-/* 노트 색상: paper=본문, bar=헤더, accent=헤더 색 점·팔레트 테두리 */
-:root[data-color="pink"] { --paper: #ffd6e0; --bar: #f9bfcf; --accent: #ec8aa7; }
-:root[data-color="blue"] { --paper: #cfeaff; --bar: #b5ddfb; --accent: #62aee8; }
-:root[data-color="green"] { --paper: #d9f5c5; --bar: #c3eaa8; --accent: #7cc451; }
-:root[data-color="purple"] { --paper: #e6dcff; --bar: #d4c6fb; --accent: #9f86e6; }
-:root[data-color="gray"] { --paper: #ecebe7; --bar: #dcdad3; --accent: #a5a297; }
+/* 노트 색상: paper=본문, bar=헤더, accent=색 점·테두리, pin=핀(노트 색과 대비되게) */
+:root[data-color="pink"] { --paper: #ffd6e0; --bar: #f9bfcf; --accent: #ec8aa7; --pin: #3f6fc0; }
+:root[data-color="blue"] { --paper: #cfeaff; --bar: #b5ddfb; --accent: #62aee8; --pin: #2c5282; }
+:root[data-color="green"] { --paper: #d9f5c5; --bar: #c3eaa8; --accent: #7cc451; --pin: #e5483f; }
+:root[data-color="purple"] { --paper: #e6dcff; --bar: #d4c6fb; --accent: #9f86e6; --pin: #f0a83a; }
+:root[data-color="gray"] { --paper: #ecebe7; --bar: #dcdad3; --accent: #a5a297; --pin: #e5483f; }
 
 html,
 body {
@@ -24,27 +29,38 @@ body {
   overflow: hidden;
 }
 
+/* 창 가장자리에 투명 여백을 둬서 노트 그림자가 잘리지 않게 한다.
+   (접힌 높이 계산과 맞물림: note_windows.rs COLLAPSED_HEIGHT = 헤더 24 + 테두리 2 + 위 3 + 아래 7) */
+body {
+  box-sizing: border-box;
+  padding: 3px 5px 7px;
+}
+
 .note {
   position: relative;
   box-sizing: border-box;
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--paper);
-  border-radius: 8px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: var(--grain), linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 45%), var(--paper);
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow:
+    0 3px 5px rgba(0, 0, 0, 0.14),
+    0 1px 1px rgba(0, 0, 0, 0.08);
   overflow: hidden;
 }
 
 /* ── 헤더 ─────────────────────────────── */
 .bar {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
   height: 24px;
   padding: 0 4px;
-  background: var(--bar);
+  background: var(--grain), var(--bar);
   cursor: grab;
   user-select: none;
 }
@@ -54,15 +70,16 @@ body {
 }
 
 .bar button {
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink);
   width: 22px;
   height: 20px;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
-  font-size: 13px;
-  line-height: 1;
   opacity: 0;
   transition: opacity 0.12s;
 }
@@ -175,12 +192,13 @@ body {
 /* ── 크기 조절 손잡이 ─────────────────────── */
 .grip {
   position: absolute;
-  right: 0;
-  bottom: 0;
+  right: 2px;
+  bottom: 2px;
   width: 14px;
   height: 14px;
   cursor: nwse-resize;
-  background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, 0.15) 50%);
+  border-bottom-right-radius: 10px;
+  background: linear-gradient(135deg, transparent 55%, rgba(0, 0, 0, 0.12) 55%);
 }
 
 /* 할 일 줄 사이 간격 */
@@ -200,13 +218,21 @@ body {
 }
 
 /* ── 색상 선택 ─────────────────────────── */
+/* 헤더 아이콘 3개(색 점·＋·×)는 모두 12px 상자에 맞춘다 */
+.bar button svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
 .bar .dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
+  display: block;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: var(--accent);
-  vertical-align: middle;
+  background: var(--paper);
+  border: 2px solid color-mix(in srgb, var(--accent) 85%, black);
 }
 
 .palette {
@@ -266,10 +292,10 @@ body {
 
 .collapsed .bar .title {
   display: block;
-  flex: 1;
+  /* 가운데 핀과 겹치지 않게 왼쪽 절반 안에서만 */
+  max-width: calc(50% - 18px);
 }
 
-.collapsed .bar .spacer,
 .collapsed .body,
 .collapsed .grip,
 .collapsed #color-btn {
@@ -283,6 +309,31 @@ body {
 
 @keyframes flash {
   50% {
-    box-shadow: inset 0 0 0 3px var(--accent);
+    box-shadow:
+      inset 0 0 0 3px var(--accent),
+      0 3px 5px rgba(0, 0, 0, 0.14);
   }
+}
+
+/* ── 핀: 헤더 가운데에 꽂힌 둥근 압정 ───────────── */
+.pin {
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  width: 14px;
+  height: 14px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.95) 0 1.6px, rgba(255, 255, 255, 0) 2.8px),
+    radial-gradient(
+      circle at 40% 35%,
+      color-mix(in srgb, var(--pin) 62%, white),
+      var(--pin) 55%,
+      color-mix(in srgb, var(--pin) 72%, black)
+    );
+  box-shadow:
+    1.5px 2.5px 2px rgba(0, 0, 0, 0.28),
+    0 0 0 0.5px rgba(0, 0, 0, 0.15);
+  pointer-events: none; /* 헤더 드래그·더블클릭을 가로채지 않게 */
 }

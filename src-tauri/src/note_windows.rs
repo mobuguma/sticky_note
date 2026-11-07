@@ -33,8 +33,8 @@ pub struct NoteWindows {
     floating: Mutex<HashMap<String, Instant>>,
 }
 
-/// 접힌 노트 높이(논리 픽셀): 헤더 24 + 위아래 테두리 2
-pub const COLLAPSED_HEIGHT: f64 = 26.0;
+/// 접힌 노트 높이(논리 픽셀): 헤더 24 + 위아래 테두리 2 + 그림자용 여백(위 3, 아래 7). styles.css의 body padding과 맞춘다.
+pub const COLLAPSED_HEIGHT: f64 = 36.0;
 
 fn physical(app_scale: f64, logical: f64) -> i32 {
     (logical * app_scale).round() as i32

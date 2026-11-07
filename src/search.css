@@ -1,7 +1,9 @@
+@import "pretendard/dist/web/variable/pretendardvariable.css";
+
 :root {
   --ink: #3a3420;
   --muted: rgba(58, 52, 32, 0.55);
-  font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+  font-family: "Pretendard Variable", "Malgun Gothic", sans-serif;
   font-size: 14px;
   color: var(--ink);
 }
