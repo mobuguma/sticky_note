@@ -1,8 +1,8 @@
 @import "pretendard/dist/web/variable/pretendardvariable.css";
 
 :root {
-  --ink: #3a3420;
-  --muted: rgba(58, 52, 32, 0.55);
+  --ink: #4e4030;
+  --muted: rgba(78, 64, 48, 0.55);
   font-family: "Pretendard Variable", "Malgun Gothic", sans-serif;
   font-size: 14px;
   color: var(--ink);
@@ -79,12 +79,12 @@ body {
   border: 2px solid transparent;
 }
 
-.dot[data-color="yellow"] { background: #fff4a8; border-color: #e2c23a; }
-.dot[data-color="pink"] { background: #ffd6e0; border-color: #ec8aa7; }
-.dot[data-color="blue"] { background: #cfeaff; border-color: #62aee8; }
-.dot[data-color="green"] { background: #d9f5c5; border-color: #7cc451; }
-.dot[data-color="purple"] { background: #e6dcff; border-color: #9f86e6; }
-.dot[data-color="gray"] { background: #ecebe7; border-color: #a5a297; }
+.dot[data-color="yellow"] { background: #fbe8ad; border-color: #d6a94b; }
+.dot[data-color="pink"] { background: #f8d5c2; border-color: #d48a68; }
+.dot[data-color="blue"] { background: #d3e2e8; border-color: #7fa5b7; }
+.dot[data-color="green"] { background: #dde6c8; border-color: #94ab6b; }
+.dot[data-color="purple"] { background: #e6dbeb; border-color: #a68cbd; }
+.dot[data-color="gray"] { background: #f7eddf; border-color: #c2a680; }
 
 .text {
   min-width: 0;

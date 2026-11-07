@@ -10,7 +10,12 @@
   <body>
     <div class="note" id="note">
       <header class="bar" id="bar">
-        <span class="pin" aria-hidden="true"></span>
+        <svg class="pin" viewBox="0 0 22 22" aria-hidden="true">
+          <ellipse class="pin-shadow" cx="13" cy="13.6" rx="6.6" ry="6" />
+          <circle class="pin-head" cx="10.5" cy="10.5" r="7" />
+          <circle class="pin-cap" cx="10.5" cy="10.5" r="3.7" />
+          <path class="pin-shine" d="M5.4 8.7 Q6.2 6.2 8.7 5.4" />
+        </svg>
         <span class="title" id="title"></span>
         <span class="spacer"></span>
         <button id="color-btn" title="색상"><span class="dot"></span></button>
@@ -22,12 +27,12 @@
         </button>
       </header>
       <div class="palette" id="palette" role="menu" aria-label="노트 색상" hidden>
-        <button class="swatch" data-color="yellow" title="노랑"></button>
-        <button class="swatch" data-color="pink" title="분홍"></button>
-        <button class="swatch" data-color="blue" title="하늘"></button>
-        <button class="swatch" data-color="green" title="연두"></button>
-        <button class="swatch" data-color="purple" title="보라"></button>
-        <button class="swatch" data-color="gray" title="회색"></button>
+        <button class="swatch" data-color="yellow" title="버터"></button>
+        <button class="swatch" data-color="pink" title="살구"></button>
+        <button class="swatch" data-color="blue" title="더스티 블루"></button>
+        <button class="swatch" data-color="green" title="세이지"></button>
+        <button class="swatch" data-color="purple" title="라벤더"></button>
+        <button class="swatch" data-color="gray" title="오트밀"></button>
       </div>
       <div class="body" id="body">
         <div id="editor"></div>

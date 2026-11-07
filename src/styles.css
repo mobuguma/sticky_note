@@ -1,12 +1,15 @@
 @import "pretendard/dist/web/variable/pretendardvariable.css";
 
 :root {
-  --paper: #fff4a8;
-  --bar: #f5e57e;
-  --accent: #e2c23a;
-  --pin: #e5483f;
-  --ink: #3a3420;
-  --muted: rgba(58, 52, 32, 0.45);
+  /* 팔레트는 바탕화면(크림 #fff4e6, 크라프트 보드 #c69c71, 버터색 고양이 #e5c892, 갈색 선 #76684b)에 맞췄다 */
+  --paper: #fbe8ad;
+  --bar: #f3d483;
+  --accent: #d6a94b;
+  --pin: #d9765a;
+  --line: #5b4a32; /* 일러스트 외곽선: 고양이 선 색에 맞춘 따뜻한 진갈색 */
+  --ink: #4e4030;
+  --muted: rgba(78, 64, 48, 0.45);
+  --shadow: rgba(92, 62, 30, 0.2);
   /* 종이 결: 아주 옅은 노이즈 */
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.08 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   font-family: "Pretendard Variable", "Malgun Gothic", sans-serif;
@@ -14,12 +17,14 @@
   color: var(--ink);
 }
 
-/* 노트 색상: paper=본문, bar=헤더, accent=색 점·테두리, pin=핀(노트 색과 대비되게) */
-:root[data-color="pink"] { --paper: #ffd6e0; --bar: #f9bfcf; --accent: #ec8aa7; --pin: #3f6fc0; }
-:root[data-color="blue"] { --paper: #cfeaff; --bar: #b5ddfb; --accent: #62aee8; --pin: #2c5282; }
-:root[data-color="green"] { --paper: #d9f5c5; --bar: #c3eaa8; --accent: #7cc451; --pin: #e5483f; }
-:root[data-color="purple"] { --paper: #e6dcff; --bar: #d4c6fb; --accent: #9f86e6; --pin: #f0a83a; }
-:root[data-color="gray"] { --paper: #ecebe7; --bar: #dcdad3; --accent: #a5a297; --pin: #e5483f; }
+/* 노트 색상: paper=본문, bar=헤더, accent=색 점·테두리, pin=핀(노트 색과 대비되게)
+   저장 키는 그대로 두고(기존 노트 호환) 색만 바꿨다: yellow=버터, pink=살구, blue=더스티 블루,
+   green=세이지, purple=라벤더, gray=오트밀 */
+:root[data-color="pink"] { --paper: #f8d5c2; --bar: #f0b99e; --accent: #d48a68; --pin: #6f93b0; }
+:root[data-color="blue"] { --paper: #d3e2e8; --bar: #b5cfda; --accent: #7fa5b7; --pin: #e0ad48; }
+:root[data-color="green"] { --paper: #dde6c8; --bar: #c6d5a6; --accent: #94ab6b; --pin: #d9765a; }
+:root[data-color="purple"] { --paper: #e6dbeb; --bar: #d2c1dc; --accent: #a68cbd; --pin: #e0ad48; }
+:root[data-color="gray"] { --paper: #f7eddf; --bar: #ebdbc2; --accent: #c2a680; --pin: #8fae6a; }
 
 html,
 body {
@@ -46,8 +51,8 @@ body {
   border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   box-shadow:
-    0 3px 5px rgba(0, 0, 0, 0.14),
-    0 1px 1px rgba(0, 0, 0, 0.08);
+    0 3px 5px var(--shadow),
+    0 1px 1px rgba(92, 62, 30, 0.1);
   overflow: hidden;
 }
 
@@ -135,7 +140,7 @@ body {
 }
 
 .ProseMirror a {
-  color: #2457a6;
+  color: #3d6f99;
   text-decoration: underline;
   cursor: pointer;
 }
@@ -175,7 +180,7 @@ body {
   width: 14px;
   height: 14px;
   cursor: pointer;
-  accent-color: #7a6a2a;
+  accent-color: #8a6a3e;
 }
 
 .ProseMirror ul[data-type="taskList"] > li > div {
@@ -271,12 +276,12 @@ body {
   outline-offset: 1px;
 }
 
-.swatch[data-color="yellow"] { background: #fff4a8; border-color: #e2c23a; }
-.swatch[data-color="pink"] { background: #ffd6e0; border-color: #ec8aa7; }
-.swatch[data-color="blue"] { background: #cfeaff; border-color: #62aee8; }
-.swatch[data-color="green"] { background: #d9f5c5; border-color: #7cc451; }
-.swatch[data-color="purple"] { background: #e6dcff; border-color: #9f86e6; }
-.swatch[data-color="gray"] { background: #ecebe7; border-color: #a5a297; }
+.swatch[data-color="yellow"] { background: #fbe8ad; border-color: #d6a94b; }
+.swatch[data-color="pink"] { background: #f8d5c2; border-color: #d48a68; }
+.swatch[data-color="blue"] { background: #d3e2e8; border-color: #7fa5b7; }
+.swatch[data-color="green"] { background: #dde6c8; border-color: #94ab6b; }
+.swatch[data-color="purple"] { background: #e6dbeb; border-color: #a68cbd; }
+.swatch[data-color="gray"] { background: #f7eddf; border-color: #c2a680; }
 
 /* ── 접기 ─────────────────────────────── */
 .bar .title {
@@ -311,29 +316,23 @@ body {
   50% {
     box-shadow:
       inset 0 0 0 3px var(--accent),
-      0 3px 5px rgba(0, 0, 0, 0.14);
+      0 3px 5px var(--shadow);
   }
 }
 
-/* ── 핀: 헤더 가운데에 꽂힌 둥근 압정 ───────────── */
+/* ── 핀: 헤더 가운데에 꽂힌 압정 (일러스트 스타일, 그림은 index.html의 SVG) ── */
 .pin {
   position: absolute;
   left: 50%;
-  top: 5px;
-  width: 14px;
-  height: 14px;
+  top: 1px;
+  width: 22px;
+  height: 22px;
   transform: translateX(-50%);
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.95) 0 1.6px, rgba(255, 255, 255, 0) 2.8px),
-    radial-gradient(
-      circle at 40% 35%,
-      color-mix(in srgb, var(--pin) 62%, white),
-      var(--pin) 55%,
-      color-mix(in srgb, var(--pin) 72%, black)
-    );
-  box-shadow:
-    1.5px 2.5px 2px rgba(0, 0, 0, 0.28),
-    0 0 0 0.5px rgba(0, 0, 0, 0.15);
+  overflow: visible;
   pointer-events: none; /* 헤더 드래그·더블클릭을 가로채지 않게 */
 }
+
+.pin .pin-shadow { fill: rgba(92, 62, 30, 0.22); }
+.pin .pin-head { fill: var(--pin); stroke: var(--line); stroke-width: 1.4; }
+.pin .pin-cap { fill: color-mix(in srgb, var(--pin) 62%, white); stroke: var(--line); stroke-width: 1.1; }
+.pin .pin-shine { fill: none; stroke: #fff; stroke-width: 1.4; stroke-linecap: round; opacity: 0.9; }
