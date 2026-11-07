@@ -206,6 +206,27 @@ pub fn resize(h: HWND, width: i32, height: i32) {
     }
 }
 
+/// 창 모양을 모서리가 둥근 사각형으로 자른다(물리 픽셀).
+///
+/// 바탕화면 레이어에 붙은 자식 창은 투명한 부분이 아래에 겹친 다른 노트가 아니라
+/// 바탕화면(부모)을 비춘다. 그래서 투명 여백이나 둥근 모서리 바깥이 겹친 노트 위에서
+/// 배경 띠처럼 보였다. 창 영역 자체를 노트 모양으로 잘라 그 부분을 창에서 빼 버린다.
+/// 크기가 바뀔 때마다 다시 호출해야 한다.
+pub fn set_round_shape(h: HWND, radius: i32) {
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+    let Some(r) = screen_rect(h) else { return };
+    let (w, hgt) = (r.right - r.left, r.bottom - r.top);
+    if w <= 0 || hgt <= 0 {
+        return;
+    }
+    unsafe {
+        // 끝 좌표는 포함되지 않으므로 +1. 타원 지름 = 반지름 × 2.
+        let rgn = CreateRoundRectRgn(0, 0, w + 1, hgt + 1, radius * 2, radius * 2);
+        // 성공하면 영역의 소유권은 시스템으로 넘어간다(따로 지우지 않는다).
+        SetWindowRgn(h, Some(rgn), true);
+    }
+}
+
 /// 바탕화면 레이어에서 잠시 떼어 일반 최상위 창으로 만들고 맨 앞으로 가져온다(검색 결과 보여 주기).
 /// 다시 붙일 때는 `attach`를 쓴다.
 pub fn detach_to_front(h: HWND) -> windows::core::Result<()> {

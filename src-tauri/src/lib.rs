@@ -514,7 +514,11 @@ pub fn run() {
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
                     if let Some(id) = note_windows::label_to_id(win.label()) {
                         let store = app.state::<Arc<Store>>();
-                        app.state::<NoteWindows>().sync_rect(&store, id);
+                        let windows = app.state::<NoteWindows>();
+                        windows.sync_rect(&store, id);
+                        if matches!(event, WindowEvent::Resized(_)) {
+                            windows.apply_shape(app, id);
+                        }
                     }
                 }
                 WindowEvent::Focused(false) => {

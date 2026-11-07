@@ -33,8 +33,11 @@ pub struct NoteWindows {
     floating: Mutex<HashMap<String, Instant>>,
 }
 
-/// 접힌 노트 높이(논리 픽셀): 헤더 24 + 위아래 테두리 2 + 그림자용 여백(위 3, 아래 7). styles.css의 body padding과 맞춘다.
-pub const COLLAPSED_HEIGHT: f64 = 36.0;
+/// 접힌 노트 높이(논리 픽셀): 헤더 24 + 위아래 테두리 2
+pub const COLLAPSED_HEIGHT: f64 = 26.0;
+
+/// 노트 모서리 반지름(논리 픽셀). styles.css의 .note border-radius와 맞춘다.
+pub const CORNER_RADIUS: f64 = 12.0;
 
 fn physical(app_scale: f64, logical: f64) -> i32 {
     (logical * app_scale).round() as i32
@@ -125,6 +128,7 @@ impl NoteWindows {
             }
             None => log(format!("open {}: desktop host not found", note.id)),
         }
+        self.apply_shape(app, &note.id);
     }
 
     /// 드래그 시작: 노트 안에서 잡은 지점(창 왼쪽 위 기준, 물리 픽셀)을 기억한다.
@@ -207,6 +211,16 @@ impl NoteWindows {
             expanded
         };
         desktop_layer::resize(hwnd, r.right - r.left, height);
+    }
+
+    /// 창 모양을 노트(둥근 사각형)에 맞춘다. 창 크기가 바뀔 때마다 부른다.
+    pub fn apply_shape(&self, app: &AppHandle, id: &str) {
+        let (Some(h), Some(label)) = (self.hwnd_of(id), self.label_of(id)) else { return };
+        let scale = app
+            .get_webview_window(&label)
+            .and_then(|w| w.scale_factor().ok())
+            .unwrap_or(1.0);
+        desktop_layer::set_round_shape(desktop_layer::hwnd_from_raw(h), physical(scale, CORNER_RADIUS));
     }
 
     fn label_of(&self, id: &str) -> Option<String> {
