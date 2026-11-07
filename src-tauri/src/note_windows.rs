@@ -1,0 +1,243 @@
+//! 노트 한 장 = 창 하나. 창을 만들고 바탕화면 레이어에 붙이고, 감시한다.
+//!
+//! 0단계에서 확인한 사항:
+//! - `show()` 뒤에 `SetParent`해야 한다(순서가 반대면 tao가 스타일을 덮어써 연결이 풀린다).
+//! - 탐색기가 재시작되면 자식으로 붙은 창이 함께 파괴되고 Tauri는 이를 모른다.
+//!   그래서 다시 만들 때는 매번 새 label(`note-<id>-<세대>`)을 쓰고 옛 창 객체는 정리한다.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use windows::Win32::Foundation::RECT;
+
+use crate::desktop_layer::{self, Mode};
+use crate::log;
+use crate::store::{Note, Store};
+
+struct Entry {
+    label: String,
+    hwnd: isize,
+}
+
+#[derive(Default)]
+pub struct NoteWindows {
+    /// note id → 현재 창
+    entries: Mutex<HashMap<String, Entry>>,
+    generation: Mutex<u32>,
+    /// 드래그 중인 노트의 시작 위치(화면 좌표)
+    drag_origin: Mutex<HashMap<String, (i32, i32)>>,
+}
+
+pub fn label_to_id(label: &str) -> Option<&str> {
+    let rest = label.strip_prefix("note-")?;
+    rest.rsplit_once('-').map(|(id, _gen)| id)
+}
+
+impl NoteWindows {
+    pub fn hwnd_of(&self, id: &str) -> Option<isize> {
+        self.entries.lock().unwrap().get(id).map(|e| e.hwnd)
+    }
+
+    fn is_alive(&self, id: &str) -> bool {
+        self.hwnd_of(id)
+            .map(|h| desktop_layer::is_window(desktop_layer::hwnd_from_raw(h)))
+            .unwrap_or(false)
+    }
+
+    pub fn ids(&self) -> Vec<String> {
+        self.entries.lock().unwrap().keys().cloned().collect()
+    }
+
+    /// 노트 창을 열고 바탕화면에 붙인다. 반드시 메인 스레드에서 호출한다.
+    pub fn open(&self, app: &AppHandle, note: &Note) {
+        if self.is_alive(&note.id) {
+            return;
+        }
+        // HWND는 사라졌는데 Tauri에 남아 있는 옛 창 객체를 정리한다.
+        if let Some(old) = self.entries.lock().unwrap().remove(&note.id) {
+            if let Some(w) = app.get_webview_window(&old.label) {
+                log(format!("open: cleaning stale window {}", old.label));
+                let _ = w.destroy();
+            }
+        }
+        let label = {
+            let mut g = self.generation.lock().unwrap();
+            *g += 1;
+            format!("note-{}-{}", note.id, *g)
+        };
+        let url = WebviewUrl::App(format!("index.html?id={}", note.id).into());
+        let built = WebviewWindowBuilder::new(app, &label, url)
+            .title("Sticky Note")
+            .decorations(false)
+            .transparent(true)
+            .skip_taskbar(true)
+            .shadow(false)
+            .min_inner_size(160.0, 100.0)
+            .visible(false)
+            .build();
+        let win = match built {
+            Ok(w) => w,
+            Err(e) => {
+                log(format!("open {}: build failed: {e}", note.id));
+                return;
+            }
+        };
+        let _ = win.show(); // SetParent보다 먼저
+        let Ok(h) = win.hwnd() else {
+            log(format!("open {}: no hwnd", note.id));
+            return;
+        };
+        let hwnd = desktop_layer::hwnd_from_raw(h.0 as isize);
+        self.entries
+            .lock()
+            .unwrap()
+            .insert(note.id.clone(), Entry { label, hwnd: desktop_layer::raw(hwnd) });
+
+        let rect = desktop_layer::fit_to_monitors(RECT {
+            left: note.x,
+            top: note.y,
+            right: note.x + note.width,
+            bottom: note.y + note.height,
+        });
+        match desktop_layer::find_host() {
+            Some(host) => {
+                if let Err(e) = desktop_layer::attach(hwnd, host, Mode::from_env(), rect) {
+                    log(format!("open {}: attach failed: {e}", note.id));
+                }
+            }
+            None => log(format!("open {}: desktop host not found", note.id)),
+        }
+    }
+
+    /// 드래그 시작: 노트 안에서 잡은 지점(창 왼쪽 위 기준, 물리 픽셀)을 기억한다.
+    pub fn drag_begin(&self, id: &str, grab_x: i32, grab_y: i32) {
+        self.drag_origin.lock().unwrap().insert(id.to_string(), (grab_x, grab_y));
+    }
+
+    /// 드래그 중: 지금 커서 위치에서 잡은 지점만큼 뺀 곳으로 창을 옮긴다.
+    /// 커서 위치는 OS에서 바로 읽으므로, 이벤트가 늦거나 빠져도 노트가 커서에서 밀리지 않는다.
+    pub fn drag_move(&self, id: &str) {
+        let grab = self.drag_origin.lock().unwrap().get(id).copied();
+        let (Some((gx, gy)), Some(h)) = (grab, self.hwnd_of(id)) else { return };
+        let Some((cx, cy)) = desktop_layer::cursor_pos() else { return };
+        desktop_layer::move_to(desktop_layer::hwnd_from_raw(h), cx - gx, cy - gy);
+    }
+
+    pub fn drag_end(&self, store: &Store, id: &str) {
+        self.drag_origin.lock().unwrap().remove(id);
+        self.sync_rect(store, id);
+    }
+
+    /// 노트 창을 닫는다(휴지통으로 보낸 경우). 메인 스레드에서 호출한다.
+    pub fn close(&self, app: &AppHandle, id: &str) {
+        if let Some(entry) = self.entries.lock().unwrap().remove(id) {
+            if let Some(w) = app.get_webview_window(&entry.label) {
+                let _ = w.destroy();
+            }
+        }
+    }
+
+    /// 창이 Tauri 쪽에서 닫혔을 때 목록에서 뺀다.
+    pub fn forget_label(&self, label: &str) {
+        let mut entries = self.entries.lock().unwrap();
+        entries.retain(|_, e| e.label != label);
+    }
+
+    /// 현재 창 위치·크기를 저장소에 반영한다. 바뀌었으면 true.
+    pub fn sync_rect(&self, store: &Store, id: &str) -> bool {
+        let Some(h) = self.hwnd_of(id) else { return false };
+        let Some(r) = desktop_layer::screen_rect(desktop_layer::hwnd_from_raw(h)) else {
+            return false;
+        };
+        store.update(|d| {
+            let Some(n) = d.note_mut(id) else { return false };
+            let (w, hgt) = (r.right - r.left, r.bottom - r.top);
+            if w <= 0 || hgt <= 0 || (n.x, n.y, n.width, n.height) == (r.left, r.top, w, hgt) {
+                return false;
+            }
+            (n.x, n.y, n.width, n.height) = (r.left, r.top, w, hgt);
+            true
+        })
+    }
+}
+
+/// 1초마다 바탕화면 호스트와 모든 노트 창을 확인한다.
+/// - 창이 사라졌으면(탐색기 재시작) 다시 만든다.
+/// - 호스트에서 떨어졌으면 다시 붙인다.
+/// - 아이콘 뷰 아래로 깔렸으면 다시 올린다.
+/// - 위치·크기를 저장소에 반영한다(이동 이벤트가 빠져도 1초 안에 저장되도록).
+pub fn spawn_watchdog(app: AppHandle, store: Arc<Store>) {
+    std::thread::spawn(move || {
+        let mut last_host: Option<isize> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(1000));
+            let windows = app.state::<NoteWindows>();
+            let mode = Mode::from_env();
+            let host = desktop_layer::find_host().map(desktop_layer::raw);
+            if host != last_host {
+                log(format!("host changed: {last_host:?} -> {host:?}"));
+                last_host = host;
+            }
+            let live: Vec<Note> = store.read(|d| d.live_notes().cloned().collect());
+            let mut to_open = Vec::new();
+            for note in &live {
+                if !windows.is_alive(&note.id) {
+                    if host.is_some() {
+                        to_open.push(note.clone());
+                    }
+                    continue;
+                }
+                windows.sync_rect(&store, &note.id);
+                if mode == Mode::Bottom {
+                    continue;
+                }
+                let (Some(host_raw), Some(h)) = (host, windows.hwnd_of(&note.id)) else { continue };
+                let hwnd = desktop_layer::hwnd_from_raw(h);
+                let parent = desktop_layer::parent_of(hwnd).map(desktop_layer::raw);
+                if parent != Some(host_raw) {
+                    log(format!("watchdog {}: detached -> reattach", note.id));
+                    let id = note.id.clone();
+                    let a = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        let Some(h) = a.state::<NoteWindows>().hwnd_of(&id) else { return };
+                        let hwnd = desktop_layer::hwnd_from_raw(h);
+                        let host = desktop_layer::hwnd_from_raw(host_raw);
+                        if let Some(rect) = desktop_layer::screen_rect(hwnd) {
+                            if let Err(e) = desktop_layer::attach(hwnd, host, mode, rect) {
+                                log(format!("reattach failed: {e}"));
+                            }
+                        }
+                    });
+                } else if desktop_layer::diag(hwnd, mode).above_defview == Some(false) {
+                    desktop_layer::raise_within_host(hwnd);
+                }
+            }
+            if !to_open.is_empty() {
+                log(format!("watchdog: reopening {} note(s)", to_open.len()));
+                let a = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    let windows = a.state::<NoteWindows>();
+                    for n in &to_open {
+                        windows.open(&a, n);
+                    }
+                });
+                // 새 창이 만들어질 시간을 준다(중복 생성 방지).
+                std::thread::sleep(Duration::from_millis(2000));
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label_to_id;
+
+    #[test]
+    fn parses_label() {
+        assert_eq!(label_to_id("note-01JC9ABC-3"), Some("01JC9ABC"));
+        assert_eq!(label_to_id("note-01JC9ABC-12"), Some("01JC9ABC"));
+        assert_eq!(label_to_id("search"), None);
+    }
+}

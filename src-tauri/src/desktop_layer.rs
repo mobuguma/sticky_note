@@ -1,0 +1,256 @@
+//! 노트 창을 Windows 바탕화면 레이어(아이콘 뷰를 품은 창)에 붙이는 모듈.
+//!
+//! Windows 셸 구조는 문서화되지 않았고 버전마다 다르다.
+//! - 24H2 이전: 최상위 `WorkerW` 중 하나가 `SHELLDLL_DefView`를 품는다(아이콘이 많을 때) 또는 `Progman`이 품는다.
+//! - 24H2 이후: `Progman`이 `SHELLDLL_DefView`와 `WorkerW`를 자식으로 품는다.
+//!
+//! 두 경우 모두 "`SHELLDLL_DefView`의 부모"를 호스트로 삼아 노트를 그 자식으로 붙이고,
+//! Z-order를 `SHELLDLL_DefView` 위로 둔다.
+
+use serde::Serialize;
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, PCWSTR, w};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// WS_POPUP → WS_CHILD로 바꾸고 호스트의 자식으로 붙인다.
+    Child,
+    /// 스타일은 그대로 두고 SetParent만 한다.
+    Popup,
+    /// 붙이지 않고 HWND_BOTTOM에만 둔다(대체 경로).
+    Bottom,
+}
+
+impl Mode {
+    pub fn from_env() -> Self {
+        match std::env::var("STICKY_MODE").unwrap_or_default().as_str() {
+            "popup" => Mode::Popup,
+            "bottom" => Mode::Bottom,
+            _ => Mode::Child,
+        }
+    }
+}
+
+pub fn hwnd_from_raw(raw: isize) -> HWND {
+    HWND(raw as *mut core::ffi::c_void)
+}
+
+pub fn raw(h: HWND) -> isize {
+    h.0 as isize
+}
+
+unsafe extern "system" fn enum_find_defview_host(top: HWND, lparam: LPARAM) -> BOOL {
+    unsafe {
+        if FindWindowExW(Some(top), None, w!("SHELLDLL_DefView"), PCWSTR::null()).is_ok() {
+            *(lparam.0 as *mut HWND) = top;
+            return BOOL(0); // 찾았으니 중단
+        }
+    }
+    BOOL(1)
+}
+
+/// `SHELLDLL_DefView`를 품은 창(노트를 붙일 호스트)을 찾는다.
+pub fn find_host() -> Option<HWND> {
+    unsafe {
+        let progman = FindWindowW(w!("Progman"), PCWSTR::null()).ok()?;
+        // 바탕화면용 WorkerW를 만들게 하는 비공개 메시지. 이미 있으면 아무 일도 하지 않는다.
+        let mut result = 0usize;
+        let _ = SendMessageTimeoutW(
+            progman,
+            0x052C,
+            WPARAM(0xD),
+            LPARAM(1),
+            SMTO_NORMAL,
+            1000,
+            Some(&mut result),
+        );
+        if FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), PCWSTR::null()).is_ok() {
+            return Some(progman);
+        }
+        let mut found = HWND::default();
+        let _ = EnumWindows(
+            Some(enum_find_defview_host),
+            LPARAM(&mut found as *mut HWND as isize),
+        );
+        if found.is_invalid() { None } else { Some(found) }
+    }
+}
+
+pub fn is_window(h: HWND) -> bool {
+    unsafe { IsWindow(Some(h)).as_bool() }
+}
+
+pub fn parent_of(h: HWND) -> Option<HWND> {
+    unsafe { GetParent(h).ok() }
+}
+
+fn class_name(h: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(h, &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// 노트를 호스트에 붙인다. `rect`는 화면 좌표(물리 픽셀)다.
+pub fn attach(note: HWND, host: HWND, mode: Mode, rect: RECT) -> windows::core::Result<()> {
+    unsafe {
+        let w = rect.right - rect.left;
+        let h = rect.bottom - rect.top;
+        if mode == Mode::Bottom {
+            SetWindowPos(
+                note,
+                Some(HWND_BOTTOM),
+                rect.left,
+                rect.top,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )?;
+            return Ok(());
+        }
+        if mode == Mode::Child {
+            let style = GetWindowLongPtrW(note, GWL_STYLE);
+            let style = (style & !(WS_POPUP.0 as isize)) | WS_CHILD.0 as isize;
+            SetWindowLongPtrW(note, GWL_STYLE, style);
+        }
+        SetParent(note, Some(host))?;
+        let mut pt = POINT { x: rect.left, y: rect.top };
+        let _ = ScreenToClient(host, &mut pt);
+        SetWindowPos(
+            note,
+            Some(HWND_TOP),
+            pt.x,
+            pt.y,
+            w,
+            h,
+            SWP_SHOWWINDOW | SWP_FRAMECHANGED,
+        )?;
+        Ok(())
+    }
+}
+
+/// 노트가 호스트의 자식들 중 `SHELLDLL_DefView`보다 위에 있는지.
+fn above_defview(note: HWND, host: HWND) -> Option<bool> {
+    unsafe {
+        let mut cur = GetWindow(host, GW_CHILD).ok()?;
+        loop {
+            if cur == note {
+                return Some(true);
+            }
+            if class_name(cur) == "SHELLDLL_DefView" {
+                return Some(false);
+            }
+            cur = GetWindow(cur, GW_HWNDNEXT).ok()?;
+        }
+    }
+}
+
+/// 노트를 다시 DefView 위로 올린다(아이콘 새로 고침 등으로 아래로 깔린 경우).
+pub fn raise_within_host(note: HWND) {
+    unsafe {
+        let _ = SetWindowPos(
+            note,
+            Some(HWND_TOP),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// 현재 마우스 커서 위치(화면 좌표, 물리 픽셀)
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    let mut pt = POINT::default();
+    unsafe { GetCursorPos(&mut pt).ok()? };
+    Some((pt.x, pt.y))
+}
+
+/// 창의 왼쪽 위를 화면 좌표 (x, y)로 옮긴다. 자식 창이면 부모 기준 좌표로 바꿔서 옮긴다.
+/// 크기와 Z-order는 그대로 둔다.
+pub fn move_to(h: HWND, x: i32, y: i32) {
+    let mut pt = POINT { x, y };
+    unsafe {
+        if let Some(parent) = parent_of(h) {
+            if GetWindowLongPtrW(h, GWL_STYLE) & WS_CHILD.0 as isize != 0 {
+                let _ = ScreenToClient(parent, &mut pt);
+            }
+        }
+        let _ = SetWindowPos(
+            h,
+            None,
+            pt.x,
+            pt.y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// 저장된 위치가 어느 모니터에도 걸치지 않으면(외부 모니터를 뺀 경우 등)
+/// 주 모니터 작업 영역 안쪽으로 옮긴다. 크기는 유지한다.
+pub fn fit_to_monitors(rect: RECT) -> RECT {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+        MonitorFromPoint, MonitorFromRect,
+    };
+    unsafe {
+        if !MonitorFromRect(&rect, MONITOR_DEFAULTTONULL).is_invalid() {
+            return rect;
+        }
+        let primary = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(primary, &mut info);
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        let (x, y) = (info.rcWork.left + 100, info.rcWork.top + 100);
+        RECT { left: x, top: y, right: x + w, bottom: y + h }
+    }
+}
+
+pub fn screen_rect(h: HWND) -> Option<RECT> {
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(h, &mut r).ok()? };
+    Some(r)
+}
+
+#[derive(Serialize)]
+pub struct Diag {
+    pub mode: Mode,
+    pub hwnd: isize,
+    pub parent: Option<isize>,
+    pub parent_class: Option<String>,
+    pub host: Option<isize>,
+    pub host_class: Option<String>,
+    pub attached: bool,
+    pub above_defview: Option<bool>,
+    pub visible: bool,
+    pub iconic: bool,
+    pub is_child_style: bool,
+    pub rect: Option<[i32; 4]>,
+}
+
+pub fn diag(note: HWND, mode: Mode) -> Diag {
+    let parent = parent_of(note);
+    let host = find_host();
+    unsafe {
+        let style = GetWindowLongPtrW(note, GWL_STYLE);
+        Diag {
+            mode,
+            hwnd: raw(note),
+            parent: parent.map(raw),
+            parent_class: parent.map(class_name),
+            host: host.map(raw),
+            host_class: host.map(class_name),
+            attached: parent.is_some() && parent == host,
+            above_defview: host.and_then(|h| above_defview(note, h)),
+            visible: IsWindowVisible(note).as_bool(),
+            iconic: IsIconic(note).as_bool(),
+            is_child_style: style & WS_CHILD.0 as isize != 0,
+            rect: screen_rect(note).map(|r| [r.left, r.top, r.right, r.bottom]),
+        }
+    }
+}

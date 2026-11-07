@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Sticky Note</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+  <body>
+    <div class="note" id="note">
+      <header class="bar" id="bar">
+        <span class="spacer"></span>
+        <button id="new-btn" title="새 노트">＋</button>
+        <button id="close-btn" title="노트 삭제 — 트레이 메뉴 › 최근 삭제에서 복구할 수 있어요">×</button>
+      </header>
+      <div class="body" id="body">
+        <div id="editor"></div>
+      </div>
+      <div class="grip" id="grip" title="크기 조절"></div>
+    </div>
+  </body>
+</html>

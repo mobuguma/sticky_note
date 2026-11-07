@@ -1,0 +1,385 @@
+//! `notes.json` 하나에 모든 노트를 저장하는 저장소.
+//!
+//! - 파일을 읽고 쓰는 쪽은 이 모듈 하나뿐이다. 노트 창들은 커맨드로 변경을 보낸다.
+//! - 변경이 생기면 500ms 디바운스 후 저장 스레드가 쓴다.
+//! - 쓰기는 임시 파일에 쓴 뒤 rename으로 교체한다(원자적 쓰기).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::log;
+
+const DEBOUNCE: Duration = Duration::from_millis(500);
+pub const FILE_NAME: &str = "notes.json";
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    pub id: String,
+    /// 마크다운 원문
+    pub content: String,
+    pub color: String,
+    /// 화면 좌표(물리 픽셀)
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    #[serde(default)]
+    pub collapsed: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    #[serde(default)]
+    pub deleted_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub last_color: String,
+    pub autostart: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { last_color: "yellow".into(), autostart: true }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Data {
+    pub version: u32,
+    #[serde(default)]
+    pub settings: Settings,
+    #[serde(default)]
+    pub notes: Vec<Note>,
+}
+
+impl Default for Data {
+    fn default() -> Self {
+        Self { version: 1, settings: Settings::default(), notes: Vec::new() }
+    }
+}
+
+impl Data {
+    pub fn note(&self, id: &str) -> Option<&Note> {
+        self.notes.iter().find(|n| n.id == id)
+    }
+    pub fn note_mut(&mut self, id: &str) -> Option<&mut Note> {
+        self.notes.iter_mut().find(|n| n.id == id)
+    }
+    /// 휴지통에 있지 않은 노트
+    pub fn live_notes(&self) -> impl Iterator<Item = &Note> {
+        self.notes.iter().filter(|n| n.deleted_at.is_none())
+    }
+
+    /// 휴지통에 있는 노트. 최근에 지운 것부터.
+    pub fn trashed(&self) -> Vec<&Note> {
+        let mut v: Vec<&Note> = self.notes.iter().filter(|n| n.deleted_at.is_some()).collect();
+        v.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
+        v
+    }
+
+    /// 노트를 지운다. 내용이 비어 있으면 휴지통을 거치지 않고 바로 없앤다.
+    pub fn trash(&mut self, id: &str, now: DateTime<Utc>) -> TrashResult {
+        let Some(idx) = self.notes.iter().position(|n| n.id == id && n.deleted_at.is_none()) else {
+            return TrashResult::NotFound;
+        };
+        if self.notes[idx].content.trim().is_empty() {
+            self.notes.remove(idx);
+            TrashResult::Removed
+        } else {
+            self.notes[idx].deleted_at = Some(now);
+            TrashResult::Trashed
+        }
+    }
+
+    /// 휴지통에서 꺼낸다. 꺼냈으면 true.
+    pub fn restore(&mut self, id: &str) -> bool {
+        match self.notes.iter_mut().find(|n| n.id == id && n.deleted_at.is_some()) {
+            Some(n) => {
+                n.deleted_at = None;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// 휴지통에 `max_age`보다 오래 있던 노트를 영구 삭제한다. 지운 개수를 돌려준다.
+    pub fn purge_trash(&mut self, now: DateTime<Utc>, max_age: chrono::Duration) -> usize {
+        let before = self.notes.len();
+        self.notes.retain(|n| match n.deleted_at {
+            Some(t) => now - t < max_age,
+            None => true,
+        });
+        before - self.notes.len()
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum TrashResult {
+    /// 휴지통으로 옮김
+    Trashed,
+    /// 내용이 없어서 바로 삭제함
+    Removed,
+    NotFound,
+}
+
+/// 메뉴 등에 보여 줄 노트 제목: 내용이 있는 첫 줄에서 마크다운 기호를 떼고 `max`자로 자른다.
+pub fn note_title(content: &str, max: usize) -> String {
+    let line = content
+        .lines()
+        .map(|l| {
+            let mut s = l.trim();
+            for prefix in ["- [ ] ", "- [x] ", "- [X] ", "[ ] ", "[x] ", "- ", "* ", "+ "] {
+                if let Some(rest) = s.strip_prefix(prefix) {
+                    s = rest;
+                    break;
+                }
+            }
+            s.trim_start_matches('#').trim().replace(['*', '\\'], "")
+        })
+        .find(|l| !l.is_empty())
+        .unwrap_or_else(|| "(빈 노트)".into());
+    if line.chars().count() > max {
+        let cut: String = line.chars().take(max).collect();
+        format!("{cut}…")
+    } else {
+        line
+    }
+}
+
+pub struct Store {
+    path: PathBuf,
+    data: Mutex<Data>,
+    /// 마지막 변경 시각. None이면 저장할 것이 없다.
+    pending: Mutex<Option<Instant>>,
+    wake: Condvar,
+    /// 저장 스레드와 flush가 동시에 쓰지 않게 막는다.
+    write_lock: Mutex<()>,
+}
+
+impl Store {
+    pub fn load(dir: &Path) -> Arc<Store> {
+        let _ = std::fs::create_dir_all(dir);
+        let path = dir.join(FILE_NAME);
+        let data = match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Data>(&text) {
+                Ok(d) => d,
+                Err(e) => {
+                    // 깨진 파일은 지우지 않고 옆에 보관한 뒤 새로 시작한다.
+                    let ts = Utc::now().format("%Y%m%d-%H%M%S");
+                    let bad = dir.join(format!("notes.corrupt-{ts}.json"));
+                    let _ = std::fs::rename(&path, &bad);
+                    log(format!("store: parse error ({e}); moved to {}", bad.display()));
+                    Data::default()
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Data::default(),
+            Err(e) => {
+                log(format!("store: read error ({e}); starting empty"));
+                Data::default()
+            }
+        };
+        log(format!("store: loaded {} notes from {}", data.notes.len(), path.display()));
+        Arc::new(Store {
+            path,
+            data: Mutex::new(data),
+            pending: Mutex::new(None),
+            wake: Condvar::new(),
+            write_lock: Mutex::new(()),
+        })
+    }
+
+    pub fn read<R>(&self, f: impl FnOnce(&Data) -> R) -> R {
+        f(&self.data.lock().unwrap())
+    }
+
+    /// 데이터를 바꾼다. `f`가 true를 돌려주면 저장을 예약한다.
+    pub fn update(&self, f: impl FnOnce(&mut Data) -> bool) -> bool {
+        let changed = f(&mut self.data.lock().unwrap());
+        if changed {
+            *self.pending.lock().unwrap() = Some(Instant::now());
+            self.wake.notify_all();
+        }
+        changed
+    }
+
+    /// 예약된 저장이 있으면 지금 바로 쓴다(종료 직전 등).
+    pub fn flush(&self) {
+        let had = self.pending.lock().unwrap().take().is_some();
+        if had {
+            self.write();
+        }
+    }
+
+    fn write(&self) {
+        let _guard = self.write_lock.lock().unwrap();
+        let json = {
+            let data = self.data.lock().unwrap();
+            match serde_json::to_string_pretty(&*data) {
+                Ok(s) => s,
+                Err(e) => {
+                    log(format!("store: serialize error: {e}"));
+                    return;
+                }
+            }
+        };
+        let tmp = self.path.with_extension("json.tmp");
+        let result = std::fs::write(&tmp, json.as_bytes()).and_then(|_| std::fs::rename(&tmp, &self.path));
+        if let Err(e) = result {
+            log(format!("store: write error: {e}"));
+            // 다음 변경 때 다시 시도하도록 예약을 되살린다.
+            *self.pending.lock().unwrap() = Some(Instant::now());
+        }
+    }
+
+    /// 디바운스 저장 스레드를 띄운다.
+    pub fn spawn_saver(self: &Arc<Self>) {
+        let store = Arc::clone(self);
+        std::thread::spawn(move || {
+            let mut pending = store.pending.lock().unwrap();
+            loop {
+                match *pending {
+                    None => pending = store.wake.wait(pending).unwrap(),
+                    Some(t) => {
+                        let elapsed = t.elapsed();
+                        if elapsed >= DEBOUNCE {
+                            *pending = None;
+                            drop(pending);
+                            store.write();
+                            pending = store.pending.lock().unwrap();
+                        } else {
+                            pending = store.wake.wait_timeout(pending, DEBOUNCE - elapsed).unwrap().0;
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(id: &str) -> Note {
+        let now = Utc::now();
+        Note {
+            id: id.into(),
+            content: "# 제목\n\n- [ ] 할 일".into(),
+            color: "yellow".into(),
+            x: 10,
+            y: 20,
+            width: 300,
+            height: 200,
+            collapsed: false,
+            created_at: now,
+            updated_at: now,
+            deleted_at: None,
+        }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sticky-store-test-{name}-{}", ulid::Ulid::generate()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn save_and_reload_roundtrip() {
+        let dir = temp_dir("roundtrip");
+        let store = Store::load(&dir);
+        store.update(|d| {
+            d.notes.push(sample("A"));
+            true
+        });
+        store.flush();
+        let again = Store::load(&dir);
+        assert_eq!(again.read(|d| d.notes.clone()), vec![sample_with_times(&store, "A")]);
+        assert!(!dir.join("notes.json.tmp").exists());
+    }
+
+    fn sample_with_times(store: &Store, id: &str) -> Note {
+        store.read(|d| d.note(id).cloned().unwrap())
+    }
+
+    #[test]
+    fn debounced_saver_writes_file() {
+        let dir = temp_dir("saver");
+        let store = Store::load(&dir);
+        store.spawn_saver();
+        store.update(|d| {
+            d.notes.push(sample("B"));
+            true
+        });
+        assert!(!dir.join(FILE_NAME).exists(), "디바운스 전에는 쓰지 않아야 한다");
+        std::thread::sleep(Duration::from_millis(900));
+        let text = std::fs::read_to_string(dir.join(FILE_NAME)).unwrap();
+        assert!(text.contains("\"id\": \"B\""));
+    }
+
+    #[test]
+    fn corrupt_file_is_kept_aside() {
+        let dir = temp_dir("corrupt");
+        std::fs::write(dir.join(FILE_NAME), "{ not json").unwrap();
+        let store = Store::load(&dir);
+        assert_eq!(store.read(|d| d.notes.len()), 0);
+        let kept = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().starts_with("notes.corrupt-"));
+        assert!(kept, "깨진 파일은 notes.corrupt-*.json으로 보관해야 한다");
+    }
+
+    #[test]
+    fn trash_restore_and_purge() {
+        let mut d = Data::default();
+        let mut empty = sample("EMPTY");
+        empty.content = "  \n".into();
+        d.notes.push(sample("A"));
+        d.notes.push(empty);
+        let now = Utc::now();
+
+        assert_eq!(d.trash("A", now), TrashResult::Trashed);
+        assert_eq!(d.trash("A", now), TrashResult::NotFound, "이미 휴지통에 있음");
+        assert_eq!(d.trash("EMPTY", now), TrashResult::Removed);
+        assert!(d.note("EMPTY").is_none(), "빈 노트는 바로 없어진다");
+        assert_eq!(d.live_notes().count(), 0);
+        assert_eq!(d.trashed().len(), 1);
+
+        assert!(d.restore("A"));
+        assert!(!d.restore("A"));
+        assert_eq!(d.live_notes().count(), 1);
+
+        d.trash("A", now - chrono::Duration::days(31));
+        let mut recent = sample("B");
+        recent.deleted_at = Some(now - chrono::Duration::days(2));
+        d.notes.push(recent);
+        assert_eq!(d.purge_trash(now, chrono::Duration::days(30)), 1);
+        assert!(d.note("A").is_none(), "30일 지난 노트는 영구 삭제");
+        assert!(d.note("B").is_some(), "30일 안 된 노트는 남는다");
+    }
+
+    #[test]
+    fn titles() {
+        assert_eq!(note_title("# 장보기\n- [ ] 우유", 30), "장보기");
+        assert_eq!(note_title("\n\n- [x] **우유** 사기", 30), "우유 사기");
+        assert_eq!(note_title("   \n", 30), "(빈 노트)");
+        assert_eq!(note_title("가나다라마바사", 3), "가나다…");
+        assert_eq!(note_title("줄 처음에 \\[ \\] 입력", 30), "줄 처음에 [ ] 입력");
+    }
+
+    #[test]
+    fn unchanged_update_does_not_schedule_write() {
+        let dir = temp_dir("nochange");
+        let store = Store::load(&dir);
+        assert!(!store.update(|_| false));
+        store.flush();
+        assert!(!dir.join(FILE_NAME).exists());
+    }
+}

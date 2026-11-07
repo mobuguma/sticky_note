@@ -1,0 +1,199 @@
+:root {
+  --paper: #fff4a8;
+  --bar: #f5e57e;
+  --ink: #3a3420;
+  --muted: rgba(58, 52, 32, 0.45);
+  font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+/* 노트 색상 (2단계에서 선택 UI 추가) */
+:root[data-color="pink"] { --paper: #ffd6e0; --bar: #f9bfcf; }
+:root[data-color="blue"] { --paper: #cfeaff; --bar: #b5ddfb; }
+:root[data-color="green"] { --paper: #d9f5c5; --bar: #c3eaa8; }
+:root[data-color="purple"] { --paper: #e6dcff; --bar: #d4c6fb; }
+:root[data-color="gray"] { --paper: #ecebe7; --bar: #dcdad3; }
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+.note {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+
+/* ── 헤더 ─────────────────────────────── */
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 4px;
+  background: var(--bar);
+  cursor: grab;
+  user-select: none;
+}
+
+.bar .spacer {
+  flex: 1;
+}
+
+.bar button {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  width: 22px;
+  height: 20px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.note:hover .bar button {
+  opacity: 0.75;
+}
+
+.bar button:hover {
+  opacity: 1 !important;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+/* ── 본문 ─────────────────────────────── */
+.body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 12px 12px;
+  cursor: text;
+}
+
+.body::-webkit-scrollbar {
+  width: 6px;
+}
+.body::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 3px;
+}
+
+.ProseMirror {
+  outline: none;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.ProseMirror p {
+  margin: 0;
+}
+
+.ProseMirror h1,
+.ProseMirror h2 {
+  margin: 0;
+  line-height: 1.3;
+}
+
+.ProseMirror h1 { font-size: 1.3em; }
+.ProseMirror h2 { font-size: 1.12em; }
+
+.ProseMirror ul,
+.ProseMirror ol {
+  margin: 0;
+  padding-left: 1.3em;
+}
+
+.ProseMirror a {
+  color: #2457a6;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* ── 할 일 ─────────────────────────────── */
+.ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.ProseMirror ul[data-type="taskList"] ul[data-type="taskList"] {
+  padding-left: 1.3em;
+}
+
+.ProseMirror ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45em;
+}
+
+.ProseMirror ul[data-type="taskList"] > li > label {
+  flex: none;
+  user-select: none;
+  margin-top: 0.25em;
+}
+
+.ProseMirror ul[data-type="taskList"] > li > label input {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  accent-color: #7a6a2a;
+}
+
+.ProseMirror ul[data-type="taskList"] > li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 완료: 제자리에서 흐리게 + 취소선 */
+.ProseMirror ul[data-type="taskList"] > li[data-checked="true"] > div {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+/* ── 크기 조절 손잡이 ─────────────────────── */
+.grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, 0.15) 50%);
+}
+
+/* 할 일 줄 사이 간격 */
+.ProseMirror ul[data-type="taskList"] > li + li,
+.ProseMirror ul:not([data-type]) > li + li,
+.ProseMirror ol > li + li {
+  margin-top: 0.1em;
+}
+
+/* 제목 위아래는 본문 줄 간격보다 넓게.
+   p·ul의 margin: 0 규칙보다 우선하도록 .note를 붙여 우선순위를 높였다. */
+.note .ProseMirror > * + :is(h1, h2) {
+  margin-top: 0.9em;
+}
+.note .ProseMirror > :is(h1, h2) + * {
+  margin-top: 0.55em;
+}
