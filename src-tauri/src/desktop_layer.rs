@@ -191,6 +191,45 @@ pub fn move_to(h: HWND, x: i32, y: i32) {
     }
 }
 
+/// 위치는 그대로 두고 크기만 바꾼다(물리 픽셀).
+pub fn resize(h: HWND, width: i32, height: i32) {
+    unsafe {
+        let _ = SetWindowPos(
+            h,
+            None,
+            0,
+            0,
+            width,
+            height,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// 바탕화면 레이어에서 잠시 떼어 일반 최상위 창으로 만들고 맨 앞으로 가져온다(검색 결과 보여 주기).
+/// 다시 붙일 때는 `attach`를 쓴다.
+pub fn detach_to_front(h: HWND) -> windows::core::Result<()> {
+    unsafe {
+        let rect = screen_rect(h).unwrap_or_default();
+        // 문서 권장 순서: WS_CHILD를 WS_POPUP으로 바꾼 뒤 부모를 없앤다.
+        let style = GetWindowLongPtrW(h, GWL_STYLE);
+        let style = (style & !(WS_CHILD.0 as isize)) | WS_POPUP.0 as isize;
+        SetWindowLongPtrW(h, GWL_STYLE, style);
+        SetParent(h, None)?;
+        SetWindowPos(
+            h,
+            Some(HWND_TOP),
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            SWP_SHOWWINDOW | SWP_FRAMECHANGED,
+        )?;
+        let _ = SetForegroundWindow(h);
+        Ok(())
+    }
+}
+
 /// 저장된 위치가 어느 모니터에도 걸치지 않으면(외부 모니터를 뺀 경우 등)
 /// 주 모니터 작업 영역 안쪽으로 옮긴다. 크기는 유지한다.
 pub fn fit_to_monitors(rect: RECT) -> RECT {

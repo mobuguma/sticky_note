@@ -213,6 +213,7 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
         app,
         &[
             &MenuItem::with_id(app, "new", "새 노트", true, None::<&str>)?,
+            &MenuItem::with_id(app, "search", "검색…", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &trash_menu,
             &PredefinedMenuItem::separator(app)?,
@@ -281,6 +282,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             let id = event.id.as_ref();
             match id {
                 "new" => spawn_new_note_from_main(app),
+                "search" => show_search_from_main(app),
                 "quit" => quit_app(app, "tray menu"),
                 "autostart" => toggle_autostart(app),
                 _ => {
@@ -305,6 +307,82 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     }
     builder.build(app)?;
     Ok(())
+}
+
+/// 접기/펼치기 (헤더 더블클릭)
+#[tauri::command]
+fn set_collapsed(app: AppHandle, windows: State<NoteWindows>, store: State<Arc<Store>>, id: String, collapsed: bool) {
+    windows.set_collapsed(&app, &store, &id, collapsed);
+}
+
+#[tauri::command]
+fn search_notes(store: State<Arc<Store>>, query: String) -> Vec<store::SearchHit> {
+    store.read(|d| d.search(&query))
+}
+
+const SEARCH_LABEL: &str = "search";
+
+/// 검색 창을 띄운 시각. 띄운 직후(포커스가 자리 잡는 중) 오는 blur로 바로 숨지 않게 한다.
+static SEARCH_SHOWN_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// 검색 창을 연다(처음이면 만든다). 메인 스레드에서 호출한다.
+fn show_search(app: &AppHandle) {
+    use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
+    let win = match app.get_webview_window(SEARCH_LABEL) {
+        Some(w) => w,
+        None => match WebviewWindowBuilder::new(app, SEARCH_LABEL, WebviewUrl::App("search.html".into()))
+            .title("노트 검색")
+            .inner_size(440.0, 380.0)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .center()
+            .visible(false)
+            .build()
+        {
+            Ok(w) => w,
+            Err(e) => {
+                log(format!("search window build failed: {e}"));
+                return;
+            }
+        },
+    };
+    *SEARCH_SHOWN_AT.lock().unwrap() = Some(std::time::Instant::now());
+    let _ = win.center();
+    let _ = win.show();
+    let focused = win.set_focus();
+    log(format!("search: shown (set_focus: {focused:?})"));
+    let _ = app.emit_to(SEARCH_LABEL, "search-open", ());
+}
+
+fn show_search_from_main(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || show_search(&a));
+    });
+}
+
+#[tauri::command]
+fn hide_search(app: AppHandle) {
+    if let Some(w) = app.get_webview_window(SEARCH_LABEL) {
+        let _ = w.hide();
+    }
+}
+
+/// 검색 결과 선택: 검색 창을 숨기고 그 노트를 잠시 맨 앞으로 띄운다.
+#[tauri::command]
+async fn focus_note(app: AppHandle, id: String) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = a.get_webview_window(SEARCH_LABEL) {
+            let _ = w.hide();
+        }
+        a.state::<NoteWindows>().float_to_front(&a, &id);
+    });
 }
 
 /// 노트 헤더 드래그. 창 이동을 OS 이동 루프(startDragging)에 맡기면 시작이 늦은 만큼
@@ -351,11 +429,24 @@ fn shutdown(app: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 이 실행이 두 번째 실행(예: `--search`)이면 곧 끝나고 이미 떠 있는 앱이 창을 띄운다.
+    // 사용자가 실행한 쪽이 가진 "앞으로 가져오기" 권한을 넘겨줘야 그 창이 포커스를 받을 수 있다.
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
+            windows::Win32::UI::WindowsAndMessaging::ASFW_ANY,
+        );
+    }
     let app = tauri::Builder::default()
         // 반드시 첫 플러그인: 이미 실행 중이면 새 인스턴스는 바로 끝나고, 기존 인스턴스가 새 노트를 만든다.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            log("second instance launched -> new note");
-            spawn_new_note_from_main(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // `sticky-note.exe --search`: 검색 창 열기 (바로가기 등에 쓸 수 있음). 그 밖에는 새 노트.
+            if args.iter().any(|a| a == "--search") {
+                log("second instance launched with --search -> open search");
+                show_search_from_main(app);
+            } else {
+                log("second instance launched -> new note");
+                spawn_new_note_from_main(app);
+            }
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
@@ -363,7 +454,7 @@ pub fn run() {
             None,
         ))
         .manage(NoteWindows::default())
-        .invoke_handler(tauri::generate_handler![get_note, set_content, set_color, new_note, delete_note, raise_note, drag_begin, drag_move, drag_end, diag])
+        .invoke_handler(tauri::generate_handler![get_note, set_content, set_color, new_note, delete_note, raise_note, drag_begin, drag_move, drag_end, set_collapsed, search_notes, hide_search, focus_note, diag])
         .setup(|app| {
             let dir = std::env::var_os("STICKY_DATA_DIR")
                 .map(PathBuf::from)
@@ -408,6 +499,23 @@ pub fn run() {
                     if let Some(id) = note_windows::label_to_id(win.label()) {
                         let store = app.state::<Arc<Store>>();
                         app.state::<NoteWindows>().sync_rect(&store, id);
+                    }
+                }
+                WindowEvent::Focused(false) => {
+                    if win.label() == SEARCH_LABEL {
+                        // 검색 창은 다른 곳을 누르면 숨긴다.
+                        let just_shown = SEARCH_SHOWN_AT
+                            .lock()
+                            .unwrap()
+                            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(500));
+                        if just_shown {
+                            log("search: lost focus right after showing -> keep");
+                        } else {
+                            log("search: lost focus -> hide");
+                            let _ = win.hide();
+                        }
+                    } else if let Some(id) = note_windows::label_to_id(win.label()) {
+                        app.state::<NoteWindows>().unfloat_on_blur(id);
                     }
                 }
                 WindowEvent::Destroyed => {

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/search.css" />
+    <title>노트 검색</title>
+    <script type="module" src="/src/search.ts" defer></script>
+  </head>
+  <body>
+    <div class="panel">
+      <input id="q" type="search" placeholder="노트 검색" autocomplete="off" spellcheck="false" />
+      <ul id="results" role="listbox" aria-label="검색 결과"></ul>
+      <p class="empty" id="empty" hidden>찾는 내용이 없어요</p>
+      <footer>↑↓ 이동 · Enter 열기 · Esc 닫기</footer>
+    </div>
+  </body>
+</html>

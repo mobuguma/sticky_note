@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { createEditor } from "./editor";
 
@@ -7,11 +7,12 @@ type Note = {
   id: string;
   content: string;
   color: string;
+  collapsed: boolean;
 };
 
 const SAVE_DELAY_MS = 300;
 
-const win = getCurrentWindow();
+const win = getCurrentWebviewWindow();
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const noteId = new URLSearchParams(location.search).get("id") ?? "";
 
@@ -62,6 +63,43 @@ async function main() {
     openLink: (href) => openUrl(href).catch((e) => console.error("open link failed", e)),
   });
   window.addEventListener("beforeunload", flush);
+
+  // 접기: 헤더를 더블클릭하면 헤더만 남고, 헤더에 첫 줄이 제목처럼 보인다.
+  const titleEl = $("title");
+  const updateTitle = () => {
+    let first = "";
+    editor.state.doc.descendants((node) => {
+      if (first) return false;
+      if (node.isTextblock && node.textContent.trim()) first = node.textContent.trim();
+      return !first;
+    });
+    titleEl.textContent = first || "(빈 노트)";
+  };
+  const applyCollapsed = (collapsed: boolean) => {
+    document.documentElement.classList.toggle("collapsed", collapsed);
+    if (collapsed) {
+      updateTitle();
+      $("palette").hidden = true;
+    }
+  };
+  editor.on("update", () => {
+    if (document.documentElement.classList.contains("collapsed")) updateTitle();
+  });
+  applyCollapsed(note.collapsed);
+  $("bar").addEventListener("dblclick", (e) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    const collapsed = !document.documentElement.classList.contains("collapsed");
+    applyCollapsed(collapsed);
+    invoke("set_collapsed", { id: noteId, collapsed });
+  });
+
+  // 검색 결과로 불려 왔을 때 테두리를 깜빡여 어느 노트인지 알려 준다.
+  win.listen("flash", () => {
+    const el = $("note");
+    el.classList.remove("flash");
+    void el.offsetWidth; // 애니메이션을 처음부터 다시 시작
+    el.classList.add("flash");
+  });
 
   // 노트 어디든 누르면 다른 노트들 위로 올린다(드래그 시작 전에 처리되도록 capture 단계에서).
   document.addEventListener("pointerdown", () => invoke("raise_note", { id: noteId }), true);

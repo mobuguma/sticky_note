@@ -135,6 +135,80 @@ impl Data {
     }
 }
 
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    pub id: String,
+    pub color: String,
+    pub title: String,
+    /// 일치한 부분 주변 글자. 검색어가 비어 있으면 빈 문자열.
+    pub snippet: String,
+}
+
+/// 마크다운 기호를 뗀 줄들. 검색과 제목 추출이 같은 규칙을 쓴다.
+fn plain_lines(content: &str) -> impl Iterator<Item = String> + '_ {
+    content.lines().map(|l| {
+        let mut s = l.trim();
+        for prefix in ["- [ ] ", "- [x] ", "- [X] ", "[ ] ", "[x] ", "- ", "* ", "+ "] {
+            if let Some(rest) = s.strip_prefix(prefix) {
+                s = rest;
+                break;
+            }
+        }
+        s.trim_start_matches('#').trim().replace(['*', '\\'], "")
+    })
+}
+
+impl Data {
+    /// 휴지통에 없는 노트에서 `query`를 찾는다(대소문자 무시). 최근에 고친 노트부터.
+    /// 검색어가 비어 있으면 모든 노트를 돌려준다(노트 목록으로 쓰도록).
+    pub fn search(&self, query: &str) -> Vec<SearchHit> {
+        let q: Vec<char> = query.trim().chars().map(lower).collect();
+        let mut notes: Vec<&Note> = self.live_notes().collect();
+        notes.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        notes
+            .into_iter()
+            .filter_map(|n| {
+                let title = note_title(&n.content, 40);
+                let snippet = if q.is_empty() {
+                    String::new()
+                } else {
+                    let text: Vec<char> = plain_lines(&n.content)
+                        .filter(|l| !l.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                        .chars()
+                        .collect();
+                    let at = find_chars(&text, &q)?;
+                    let start = at.saturating_sub(15);
+                    let end = (at + q.len() + 25).min(text.len());
+                    let mut s: String = text[start..end].iter().collect();
+                    if start > 0 {
+                        s.insert(0, '…');
+                    }
+                    if end < text.len() {
+                        s.push('…');
+                    }
+                    s
+                };
+                Some(SearchHit { id: n.id.clone(), color: n.color.clone(), title, snippet })
+            })
+            .collect()
+    }
+}
+
+/// 글자 수가 바뀌지 않는 소문자 변환(위치 계산이 어긋나지 않게)
+fn lower(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+fn find_chars(text: &[char], q: &[char]) -> Option<usize> {
+    if q.len() > text.len() {
+        return None;
+    }
+    (0..=text.len() - q.len()).find(|&i| text[i..i + q.len()].iter().zip(q).all(|(a, b)| lower(*a) == *b))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum TrashResult {
     /// 휴지통으로 옮김
@@ -146,18 +220,7 @@ pub enum TrashResult {
 
 /// 메뉴 등에 보여 줄 노트 제목: 내용이 있는 첫 줄에서 마크다운 기호를 떼고 `max`자로 자른다.
 pub fn note_title(content: &str, max: usize) -> String {
-    let line = content
-        .lines()
-        .map(|l| {
-            let mut s = l.trim();
-            for prefix in ["- [ ] ", "- [x] ", "- [X] ", "[ ] ", "[x] ", "- ", "* ", "+ "] {
-                if let Some(rest) = s.strip_prefix(prefix) {
-                    s = rest;
-                    break;
-                }
-            }
-            s.trim_start_matches('#').trim().replace(['*', '\\'], "")
-        })
+    let line = plain_lines(content)
         .find(|l| !l.is_empty())
         .unwrap_or_else(|| "(빈 노트)".into());
     if line.chars().count() > max {
@@ -392,6 +455,42 @@ mod tests {
         assert!(!d.set_color("NOPE", "blue"), "없는 노트는 거부");
         assert_eq!(d.note("A").unwrap().color, "pink");
         assert_eq!(d.settings.last_color, "pink");
+    }
+
+    #[test]
+    fn search_finds_matches_case_insensitive_and_skips_trash() {
+        let mut d = Data::default();
+        let mut a = sample("A");
+        a.content = "# 장보기\n- [ ] 우유\n- [x] Eggs 12개".into();
+        let mut b = sample("B");
+        b.content = "회의 메모\n다음 주 우유 회사 미팅".into();
+        b.updated_at = a.updated_at + chrono::Duration::seconds(5);
+        let mut c = sample("C");
+        c.content = "우유 (지운 노트)".into();
+        c.deleted_at = Some(Utc::now());
+        d.notes.extend([a, b, c]);
+
+        let hits = d.search("우유");
+        assert_eq!(hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), ["B", "A"], "최근 수정순, 휴지통 제외");
+        assert_eq!(hits[1].title, "장보기");
+        assert!(hits[1].snippet.contains("우유"));
+        assert!(!hits[1].snippet.contains("- ["), "스니펫에는 마크다운 기호가 없다");
+
+        assert_eq!(d.search("eggs").len(), 1, "대소문자 무시");
+        assert!(d.search("없는말").is_empty());
+        assert_eq!(d.search("  ").len(), 2, "빈 검색어는 전체 목록");
+    }
+
+    #[test]
+    fn search_snippet_is_trimmed_around_match() {
+        let mut d = Data::default();
+        let mut a = sample("A");
+        a.content = format!("{}찾는말{}", "가".repeat(40), "나".repeat(40));
+        d.notes.push(a);
+        let s = &d.search("찾는말")[0].snippet;
+        assert!(s.starts_with('…') && s.ends_with('…'));
+        assert!(s.contains("찾는말"));
+        assert!(s.chars().count() < 50);
     }
 
     #[test]

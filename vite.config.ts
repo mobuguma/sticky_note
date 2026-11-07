@@ -10,6 +10,15 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  // 페이지 두 개: 노트 창(index.html), 검색 창(search.html)
+  build: {
+    rolldownOptions: {
+      input: {
+        main: "index.html",
+        search: "search.html",
+      },
+    },
+  },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

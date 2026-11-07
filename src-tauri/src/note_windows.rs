@@ -7,9 +7,9 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use windows::Win32::Foundation::RECT;
 
 use crate::desktop_layer::{self, Mode};
@@ -28,6 +28,16 @@ pub struct NoteWindows {
     generation: Mutex<u32>,
     /// 드래그 중인 노트의 시작 위치(화면 좌표)
     drag_origin: Mutex<HashMap<String, (i32, i32)>>,
+    /// 검색 결과로 바탕화면에서 잠시 떼어 앞으로 띄운 노트 → 띄운 시각.
+    /// 감시 스레드는 이 노트를 다시 붙이지 않는다.
+    floating: Mutex<HashMap<String, Instant>>,
+}
+
+/// 접힌 노트 높이(논리 픽셀): 헤더 24 + 위아래 테두리 2
+pub const COLLAPSED_HEIGHT: f64 = 26.0;
+
+fn physical(app_scale: f64, logical: f64) -> i32 {
+    (logical * app_scale).round() as i32
 }
 
 pub fn label_to_id(label: &str) -> Option<&str> {
@@ -74,7 +84,7 @@ impl NoteWindows {
             .transparent(true)
             .skip_taskbar(true)
             .shadow(false)
-            .min_inner_size(160.0, 100.0)
+            .min_inner_size(160.0, COLLAPSED_HEIGHT)
             .visible(false)
             .build();
         let win = match built {
@@ -95,11 +105,17 @@ impl NoteWindows {
             .unwrap()
             .insert(note.id.clone(), Entry { label, hwnd: desktop_layer::raw(hwnd) });
 
+        // 접힌 노트는 헤더 높이로 연다. note.height는 펼쳤을 때 높이로 남겨 둔다.
+        let height = if note.collapsed {
+            physical(win.scale_factor().unwrap_or(1.0), COLLAPSED_HEIGHT)
+        } else {
+            note.height
+        };
         let rect = desktop_layer::fit_to_monitors(RECT {
             left: note.x,
             top: note.y,
             right: note.x + note.width,
-            bottom: note.y + note.height,
+            bottom: note.y + height,
         });
         match desktop_layer::find_host() {
             Some(host) => {
@@ -153,13 +169,84 @@ impl NoteWindows {
         };
         store.update(|d| {
             let Some(n) = d.note_mut(id) else { return false };
-            let (w, hgt) = (r.right - r.left, r.bottom - r.top);
+            let w = r.right - r.left;
+            // 접힌 노트는 높이를 저장하지 않는다(펼칠 때 돌아갈 높이를 지킨다).
+            let hgt = if n.collapsed { n.height } else { r.bottom - r.top };
             if w <= 0 || hgt <= 0 || (n.x, n.y, n.width, n.height) == (r.left, r.top, w, hgt) {
                 return false;
             }
             (n.x, n.y, n.width, n.height) = (r.left, r.top, w, hgt);
             true
         })
+    }
+
+    /// 접기/펼치기. 저장소의 상태를 먼저 바꾼 뒤 창 크기를 바꾼다
+    /// (크기 변경 이벤트의 sync_rect가 펼친 높이를 덮어쓰지 않도록).
+    pub fn set_collapsed(&self, app: &AppHandle, store: &Store, id: &str, collapsed: bool) {
+        let mut expanded_height = None;
+        store.update(|d| {
+            let Some(n) = d.note_mut(id) else { return false };
+            expanded_height = Some(n.height);
+            if n.collapsed == collapsed {
+                return false;
+            }
+            n.collapsed = collapsed;
+            true
+        });
+        let (Some(expanded), Some(h)) = (expanded_height, self.hwnd_of(id)) else { return };
+        let hwnd = desktop_layer::hwnd_from_raw(h);
+        let Some(r) = desktop_layer::screen_rect(hwnd) else { return };
+        let height = if collapsed {
+            let scale = self
+                .label_of(id)
+                .and_then(|l| app.get_webview_window(&l))
+                .and_then(|w| w.scale_factor().ok())
+                .unwrap_or(1.0);
+            physical(scale, COLLAPSED_HEIGHT)
+        } else {
+            expanded
+        };
+        desktop_layer::resize(hwnd, r.right - r.left, height);
+    }
+
+    fn label_of(&self, id: &str) -> Option<String> {
+        self.entries.lock().unwrap().get(id).map(|e| e.label.clone())
+    }
+
+    /// 검색 결과: 노트를 바탕화면에서 잠시 떼어 맨 앞으로 띄우고 테두리를 깜빡이게 한다.
+    /// 메인 스레드에서 호출한다.
+    pub fn float_to_front(&self, app: &AppHandle, id: &str) {
+        let (Some(h), Some(label)) = (self.hwnd_of(id), self.label_of(id)) else { return };
+        self.floating.lock().unwrap().insert(id.to_string(), Instant::now());
+        if let Err(e) = desktop_layer::detach_to_front(desktop_layer::hwnd_from_raw(h)) {
+            log(format!("float {id}: detach failed: {e}"));
+        }
+        let _ = app.emit_to(label.as_str(), "flash", ());
+    }
+
+    pub fn is_floating(&self, id: &str) -> bool {
+        self.floating.lock().unwrap().contains_key(id)
+    }
+
+    /// 띄워 둔 노트가 포커스를 잃으면 다시 바탕화면에 붙인다.
+    /// 띄운 직후(포커스가 옮겨 가는 중)에 오는 blur는 무시한다.
+    pub fn unfloat_on_blur(&self, id: &str) {
+        {
+            let mut floating = self.floating.lock().unwrap();
+            match floating.get(id) {
+                Some(t) if t.elapsed() >= Duration::from_millis(400) => {
+                    floating.remove(id);
+                }
+                _ => return,
+            }
+        }
+        let (Some(h), Some(host)) = (self.hwnd_of(id), desktop_layer::find_host()) else { return };
+        let hwnd = desktop_layer::hwnd_from_raw(h);
+        if let Some(rect) = desktop_layer::screen_rect(hwnd) {
+            if let Err(e) = desktop_layer::attach(hwnd, host, Mode::from_env(), rect) {
+                log(format!("unfloat {id}: attach failed: {e}"));
+            }
+        }
     }
 }
 
@@ -191,6 +278,10 @@ pub fn spawn_watchdog(app: AppHandle, store: Arc<Store>) {
                 }
                 windows.sync_rect(&store, &note.id);
                 if mode == Mode::Bottom {
+                    continue;
+                }
+                // 검색 결과로 잠시 띄운 노트는 포커스를 잃을 때 다시 붙는다. 여기서는 건드리지 않는다.
+                if windows.is_floating(&note.id) {
                     continue;
                 }
                 let (Some(host_raw), Some(h)) = (host, windows.hwnd_of(&note.id)) else { continue };
