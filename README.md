@@ -15,6 +15,23 @@ Built with Tauri 2 (Rust) and TypeScript, with a TipTap editor and the Pretendar
 
 ![Demo: checking off to-dos, a new note with live Markdown, changing colors, moving and folding notes, search, and a new note from the tray](docs/demo.gif)
 
+## Meet Sticky Note 📌
+
+Sticky Note is a sticky note app that lives right on your Windows desktop.
+So what makes it different from every other sticky note app out there?
+
+**It's cuter.**
+That's it. That's the pitch. 🐣
+
+Okay, fine, a little more detail:
+
+- Every note wears a tiny illustrated pin, like it's tacked to a corkboard.
+- The paper has a faint grain, so your notes look like paper and not like gray boxes.
+- Six soft pastels with cozy names: butter, apricot, dusty blue, sage, lavender, and oatmeal.
+- Rounded corners and the Pretendard typeface keep everything soft and tidy.
+
+Cute, but not flimsy: it saves as you type, keeps deleted notes for 30 days, and backs up every day.
+
 ## Features
 
 - **Pinned to the desktop**: notes live on the desktop layer, so they stay visible in Show desktop.
