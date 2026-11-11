@@ -1,12 +1,19 @@
 # Sticky Note
 
-Windows 바탕화면에 붙여 두는 메모·할 일 노트입니다. 노트는 아이콘 위, 일반 앱 창 아래에 있고, Win+D(바탕화면 보기)에도 사라지지 않습니다.
+> Windows 바탕화면에 붙여 두는 메모·할 일 노트
 
+[![platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)](#설치)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app)
+[![Rust](https://img.shields.io/badge/Rust-2024-000?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+
+노트는 바탕화면 아이콘 위, 일반 앱 창 아래에 붙어 있습니다.
+다른 창을 가리지 않고, Win+D(바탕화면 보기)를 눌러도 사라지지 않습니다.
 Tauri 2(Rust)와 TypeScript로 만들었고, 편집기는 TipTap, 글꼴은 Pretendard를 씁니다.
 
 ## 주요 기능
 
-- **바탕화면 고정**: 노트가 바탕화면 레이어에 붙어 있어 다른 창을 가리지 않고, 바탕화면 보기에서도 그대로 보입니다.
+- **바탕화면 고정**: 노트가 바탕화면 레이어에 붙어 있어 바탕화면 보기에서도 그대로 보입니다.
 - **메모와 할 일을 한 노트에**: `[ ] `로 체크박스 줄을 만들고, 마크다운 서식은 입력하는 대로 적용됩니다.
 - **6가지 색 노트**: 색을 골라 두면 새 노트도 같은 색으로 열립니다.
 - **휴지통과 자동 백업**: 지운 노트는 30일 동안 복구할 수 있고, 하루 한 번 백업을 남깁니다.
@@ -15,7 +22,18 @@ Tauri 2(Rust)와 TypeScript로 만들었고, 편집기는 TipTap, 글꼴은 Pret
 
 ## 설치
 
-아직 배포 파일은 없습니다. 아래 [개발](#개발) 항목의 `npm run tauri build`로 설치 파일(NSIS)을 만들어 실행하세요.
+아직 배포 파일이 없어 소스에서 설치 파일을 만듭니다.
+필요한 것: Node.js, Rust(stable-msvc), Visual Studio Build Tools(C++), WebView2 런타임.
+
+```powershell
+git clone https://github.com/mobuguma/sticky_note.git
+cd sticky_note
+npm install
+npm run tauri build
+```
+
+`src-tauri\target\release\bundle\nsis\` 폴더에 생긴 설치 파일을 실행합니다.
+현재 사용자 계정에만 설치되므로 관리자 권한이 필요 없습니다.
 
 ## 쓰는 법
 
@@ -36,13 +54,24 @@ Tauri 2(Rust)와 TypeScript로 만들었고, 편집기는 TipTap, 글꼴은 Pret
 
 ## 데이터
 
-- 노트: `%APPDATA%\com.sticky.note\notes.json` (입력 후 0.5초 안에 자동 저장)
-- 백업: 같은 폴더의 `notes.backup-YYYYMMDD.json` (하루 한 번, 최근 7개)
-- 로그: 같은 폴더의 `sticky-note.log`
+모든 파일은 `%APPDATA%\com.sticky.note\`에 있습니다.
+
+| 파일 | 내용 |
+|---|---|
+| `notes.json` | 노트 전체. 입력이 멈추고 1초 안에 자동 저장됩니다. |
+| `notes.backup-YYYYMMDD.json` | 하루 한 번 만드는 백업. 최근 7개를 남깁니다. |
+| `sticky-note.log` | 실행 로그 |
+
+## 알려진 제약
+
+- Windows 전용입니다. Windows 11 25H2에서 확인했습니다.
+- 바탕화면 레이어에 붙이는 방식은 문서화되지 않은 셸 창 구조(`Progman` / `WorkerW`)에 기댑니다.
+  Windows 업데이트로 이 구조가 바뀌면 노트가 바탕화면에 붙지 않을 수 있습니다.
+- 클라우드 동기화, 알림·마감일, 이미지 첨부, 다크 모드는 지원하지 않습니다.
 
 ## 개발
 
-필요한 것: Node.js, Rust(stable-msvc), Visual Studio Build Tools(C++), WebView2 런타임.
+준비물은 [설치](#설치)와 같습니다.
 
 ```powershell
 npm install
@@ -57,6 +86,22 @@ npm run tauri build -- --no-bundle     # 실행 파일만: src-tauri\target\rele
 - 설계와 결정 기록: [`docs/PLAN.md`](docs/PLAN.md)
 
 ## 구조
+
+```mermaid
+flowchart LR
+  subgraph Front["WebView2 창 (TypeScript)"]
+    Note["노트 창<br/>main.ts · editor.ts"]
+    Search["검색 창<br/>search.ts"]
+  end
+  Note -- invoke --> Core["lib.rs<br/>커맨드 · 트레이 · 자동 실행"]
+  Search -- invoke --> Core
+  Core --> NW["note_windows.rs<br/>노트 창 관리 · 감시 스레드"]
+  Core --> Store["store.rs<br/>저장소 · 휴지통 · 검색 · 백업"]
+  NW --> Store
+  NW --> DL["desktop_layer.rs<br/>Win32"]
+  DL --> Shell["바탕화면 레이어<br/>Progman / WorkerW"]
+  Store --> File[("notes.json")]
+```
 
 | 파일 | 역할 |
 |---|---|
