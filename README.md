@@ -11,6 +11,8 @@
 다른 창을 가리지 않고, Win+D(바탕화면 보기)를 눌러도 사라지지 않습니다.
 Tauri 2(Rust)와 TypeScript로 만들었고, 편집기는 TipTap, 글꼴은 Pretendard를 씁니다.
 
+![할 일 체크, 새 노트와 마크다운, 색 바꾸기, 옮기기와 접기, 검색, 트레이로 새 노트 만들기를 보여 주는 데모](docs/demo.gif)
+
 ## 주요 기능
 
 - **바탕화면 고정**: 노트가 바탕화면 레이어에 붙어 있어 바탕화면 보기에서도 그대로 보입니다.
@@ -84,6 +86,14 @@ npm run tauri build -- --no-bundle     # 실행 파일만: src-tauri\target\rele
 - 테스트용 데이터 폴더: 환경변수 `STICKY_DATA_DIR`. 지정하면 Windows 시작 프로그램 등록은 건드리지 않습니다.
 - 아이콘 원본은 `app-icon.svg`. 바꾼 뒤 `npx tauri icon app-icon.svg`로 다시 만듭니다(android·ios 폴더는 지워도 됩니다).
 - 설계와 결정 기록: [`docs/PLAN.md`](docs/PLAN.md)
+- 데모 GIF(`docs/demo.gif`)는 `demo/`의 무대 페이지에서 실제 노트 UI를 영어 더미 데이터로 띄워 녹화합니다.
+  Tauri 백엔드는 흉내만 내므로 개인 노트가 들어가지 않습니다.
+  Python Playwright와 ffmpeg가 필요합니다.
+
+  ```powershell
+  npx vite --port 1430 --strictPort      # 다른 터미널에서
+  python demo/record.py                  # docs/demo.gif 다시 만들기
+  ```
 
 ## 구조
 
