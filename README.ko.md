@@ -1,0 +1,126 @@
+# Sticky Note
+
+[English](README.md) | **한국어**
+
+> Windows 바탕화면에 붙여 두는 메모·할 일 노트
+
+[![platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)](#설치)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app)
+[![Rust](https://img.shields.io/badge/Rust-2024-000?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+
+노트는 바탕화면 아이콘 위, 일반 앱 창 아래에 붙어 있습니다.
+다른 창을 가리지 않고, Win+D(바탕화면 보기)를 눌러도 사라지지 않습니다.
+Tauri 2(Rust)와 TypeScript로 만들었고, 편집기는 TipTap, 글꼴은 Pretendard를 씁니다.
+
+![할 일 체크, 새 노트와 마크다운, 색 바꾸기, 옮기기와 접기, 검색, 트레이로 새 노트 만들기를 보여 주는 데모](docs/demo.gif)
+
+## 주요 기능
+
+- **바탕화면 고정**: 노트가 바탕화면 레이어에 붙어 있어 바탕화면 보기에서도 그대로 보입니다.
+- **메모와 할 일을 한 노트에**: `[ ] `로 체크박스 줄을 만들고, 마크다운 서식은 입력하는 대로 적용됩니다.
+- **6가지 색 노트**: 색을 골라 두면 새 노트도 같은 색으로 열립니다.
+- **휴지통과 자동 백업**: 지운 노트는 30일 동안 복구할 수 있고, 하루 한 번 백업을 남깁니다.
+- **검색**: 모든 노트의 내용을 한 창에서 찾습니다.
+- **트레이 상주**: Windows 시작 시 자동 실행되고 트레이 아이콘으로 다룹니다.
+
+## 설치
+
+아직 배포 파일이 없어 소스에서 설치 파일을 만듭니다.
+필요한 것: Node.js, Rust(stable-msvc), Visual Studio Build Tools(C++), WebView2 런타임.
+
+```powershell
+git clone https://github.com/mobuguma/sticky_note.git
+cd sticky_note
+npm install
+npm run tauri build
+```
+
+`src-tauri\target\release\bundle\nsis\` 폴더에 생긴 설치 파일을 실행합니다.
+현재 사용자 계정에만 설치되므로 관리자 권한이 필요 없습니다.
+
+## 쓰는 법
+
+| 하고 싶은 것 | 방법 |
+|---|---|
+| 새 노트 | 트레이 아이콘 왼쪽 클릭, 노트 헤더의 ＋ |
+| 할 일 줄 만들기 | 줄 처음에 `[ ] ` 입력, 또는 Ctrl+L |
+| 완료 표시 | 체크박스 클릭, 또는 Ctrl+Enter |
+| 서식 | `# 제목`, `**굵게**`, `*기울임*`, `- 목록` (입력하면 바로 적용) |
+| 링크 열기 | Ctrl+클릭 |
+| 옮기기 / 크기 조절 | 헤더 드래그 / 오른쪽 아래 모서리 드래그 |
+| 접기 / 펼치기 | 헤더 더블클릭 |
+| 색 바꾸기 | 헤더의 ● → 6색 중 선택 (새 노트는 마지막 색을 이어받음) |
+| 지우기 | 헤더의 × (내용이 있으면 휴지통, 비어 있으면 바로 삭제) |
+| 복구 | 트레이 오른쪽 클릭 › 최근 삭제 (30일 보관) |
+| 검색 | 트레이 오른쪽 클릭 › 검색…, 또는 `sticky-note.exe --search` |
+| 자동 실행 끄기 / 종료 | 트레이 오른쪽 클릭 › Windows 시작 시 실행 / 종료 |
+
+## 데이터
+
+모든 파일은 `%APPDATA%\com.sticky.note\`에 있습니다.
+
+| 파일 | 내용 |
+|---|---|
+| `notes.json` | 노트 전체. 입력이 멈추고 1초 안에 자동 저장됩니다. |
+| `notes.backup-YYYYMMDD.json` | 하루 한 번 만드는 백업. 최근 7개를 남깁니다. |
+| `sticky-note.log` | 실행 로그 |
+
+## 알려진 제약
+
+- Windows 전용입니다. Windows 11 25H2에서 확인했습니다.
+- 바탕화면 레이어에 붙이는 방식은 문서화되지 않은 셸 창 구조(`Progman` / `WorkerW`)에 기댑니다.
+  Windows 업데이트로 이 구조가 바뀌면 노트가 바탕화면에 붙지 않을 수 있습니다.
+- 클라우드 동기화, 알림·마감일, 이미지 첨부, 다크 모드는 지원하지 않습니다.
+- 앱 화면과 설치 프로그램은 한국어로만 나옵니다. 데모 GIF는 영어 더미 데이터로 녹화했습니다.
+
+## 개발
+
+준비물은 [설치](#설치)와 같습니다.
+
+```powershell
+npm install
+npm run tauri dev                      # 개발 실행
+cd src-tauri; cargo test               # 단위 테스트
+npm run tauri build                    # 설치 파일: src-tauri\target\release\bundle\nsis\
+npm run tauri build -- --no-bundle     # 실행 파일만: src-tauri\target\release\sticky-note.exe
+```
+
+- 테스트용 데이터 폴더: 환경변수 `STICKY_DATA_DIR`. 지정하면 Windows 시작 프로그램 등록은 건드리지 않습니다.
+- 아이콘 원본은 `app-icon.svg`. 바꾼 뒤 `npx tauri icon app-icon.svg`로 다시 만듭니다(android·ios 폴더는 지워도 됩니다).
+- 설계와 결정 기록: [`docs/PLAN.md`](docs/PLAN.md)
+- 데모 GIF(`docs/demo.gif`)는 `demo/`의 무대 페이지에서 실제 노트 UI를 영어 더미 데이터로 띄워 녹화합니다.
+  Tauri 백엔드는 흉내만 내므로 개인 노트가 들어가지 않습니다.
+  Python Playwright와 ffmpeg가 필요합니다.
+
+  ```powershell
+  npx vite --port 1430 --strictPort      # 다른 터미널에서
+  python demo/record.py                  # docs/demo.gif 다시 만들기
+  ```
+
+## 구조
+
+```mermaid
+flowchart LR
+  subgraph Front["WebView2 창 (TypeScript)"]
+    Note["노트 창<br/>main.ts · editor.ts"]
+    Search["검색 창<br/>search.ts"]
+  end
+  Note -- invoke --> Core["lib.rs<br/>커맨드 · 트레이 · 자동 실행"]
+  Search -- invoke --> Core
+  Core --> NW["note_windows.rs<br/>노트 창 관리 · 감시 스레드"]
+  Core --> Store["store.rs<br/>저장소 · 휴지통 · 검색 · 백업"]
+  NW --> Store
+  NW --> DL["desktop_layer.rs<br/>Win32"]
+  DL --> Shell["바탕화면 레이어<br/>Progman / WorkerW"]
+  Store --> File[("notes.json")]
+```
+
+| 파일 | 역할 |
+|---|---|
+| `src-tauri/src/desktop_layer.rs` | Win32: 바탕화면 레이어 찾기·붙이기·떼기, 좌표 변환 |
+| `src-tauri/src/note_windows.rs` | 노트 창 관리, 드래그, 접기, 감시 스레드(재부착·재생성) |
+| `src-tauri/src/store.rs` | `notes.json` 저장소, 휴지통, 검색, 백업 (단위 테스트) |
+| `src-tauri/src/lib.rs` | 커맨드, 트레이, 검색 창, 자동 실행, 시작·종료 |
+| `src/main.ts`, `src/editor.ts` | 노트 창 UI, TipTap 편집기 |
+| `src/search.ts` | 검색 창 UI |
