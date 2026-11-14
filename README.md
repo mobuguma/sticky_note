@@ -37,6 +37,8 @@ Cute, but not flimsy: it saves as you type, keeps deleted notes for 30 days, and
 - **Pinned to the desktop**: notes live on the desktop layer, so they stay visible in Show desktop.
 - **Notes and to-dos together**: start a line with `[ ] ` for a checkbox; Markdown formatting applies as you type.
 - **Six colors**: new notes open in the color you picked last.
+- **Multi-monitor friendly**: positions are measured from the primary monitor's top-right corner,
+  so notes stay in place when you plug in or unplug another monitor or change the resolution.
 - **Trash and daily backups**: deleted notes can be restored for 30 days, and a backup is saved once a day.
 - **Search**: find text across every note from one window.
 - **Lives in the tray**: starts with Windows and is controlled from the tray icon.
@@ -67,7 +69,7 @@ The app's interface is in Korean; tray menu labels are shown below with their En
 | Check off a to-do | Click its checkbox, or press Ctrl+Enter |
 | Format text | `# Heading`, `**bold**`, `*italic*`, `- list` (applied as you type) |
 | Open a link | Ctrl+click |
-| Move / resize | Drag the header / drag the bottom-right corner |
+| Move / resize | Drag the header / drag the bottom-right corner (minimum 160×100) |
 | Fold / unfold | Double-click the header |
 | Change color | ● in the header → pick one of six (new notes inherit the last color) |
 | Delete | × in the header (notes with content go to the trash; empty notes are removed) |
@@ -85,11 +87,17 @@ Everything is stored in `%APPDATA%\com.sticky.note\`.
 | `notes.backup-YYYYMMDD.json` | Daily backup. The 7 most recent are kept. |
 | `sticky-note.log` | Runtime log |
 
+Note positions are stored as the distance from the primary monitor's top-right corner (`right`, `top`; file format version 2).
+Older files and backups that use screen coordinates (`x`, `y`; version 1) are converted automatically the first time they're loaded.
+Versions before this change can't read a version 2 file.
+
 ## Known limitations
 
 - Windows only. Tested on Windows 11 25H2.
 - Pinning to the desktop relies on undocumented shell windows (`Progman` / `WorkerW`).
   If a Windows update changes that structure, notes may stop attaching to the desktop.
+- When the primary monitor's resolution changes, notes move to their new positions after it has stayed the same for 10 seconds.
+  This keeps them from jumping around while a monitor is being connected. Moves made during those 10 seconds aren't saved.
 - The app and installer UI are Korean only. The demo GIF above was recorded with English dummy data.
 - No cloud sync, reminders or due dates, image attachments, or dark mode.
 
@@ -137,9 +145,9 @@ flowchart LR
 
 | File | Role |
 |---|---|
-| `src-tauri/src/desktop_layer.rs` | Win32: find, attach to, and detach from the desktop layer; coordinate conversion |
-| `src-tauri/src/note_windows.rs` | Note window management, dragging, folding, watchdog thread (reattach and recreate) |
-| `src-tauri/src/store.rs` | `notes.json` storage, trash, search, backups (unit tested) |
+| `src-tauri/src/desktop_layer.rs` | Win32: find, attach to, and detach from the desktop layer; coordinate conversion (primary monitor top-right anchor) |
+| `src-tauri/src/note_windows.rs` | Note window management, moving and resizing, folding, watchdog thread (reattach, recreate, reposition after monitor changes) |
+| `src-tauri/src/store.rs` | `notes.json` storage, trash, search, backups, file format migration (unit tested) |
 | `src-tauri/src/lib.rs` | Commands, tray, search window, autostart, startup and shutdown |
 | `src/main.ts`, `src/editor.ts` | Note window UI, TipTap editor |
 | `src/search.ts` | Search window UI |
