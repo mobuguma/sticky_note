@@ -112,53 +112,69 @@ async function main() {
     }
   });
 
-  // 헤더 드래그로 이동 (버튼 위는 제외).
-  // 잡은 지점만 Rust에 알리고, 움직일 때마다 "옮겨" 신호만 보낸다. 실제 위치는 Rust가 OS 커서 위치로 계산한다.
+  // 헤더 드래그로 이동(버튼 위는 제외), 오른쪽 아래 모서리 드래그로 크기 조절.
+  // 시작할 때만 Rust에 알리고, 움직일 때마다 "옮겨/늘려" 신호만 보낸다. 실제 위치·크기는 Rust가 OS 커서 위치로 계산한다.
   // 신호는 한 번에 하나만 보내고 그사이 들어온 움직임은 하나로 합친다.
-  const bar = $("bar");
-  let dragging = false;
-  let inflight: Promise<unknown> | null = null;
-  let movePending = false;
-  const pumpMove = () => {
-    if (inflight || !movePending) return;
-    movePending = false;
-    inflight = invoke("drag_move", { id: noteId }).finally(() => {
-      inflight = null;
-      pumpMove();
+  const pointerDrag = (
+    el: HTMLElement,
+    accept: (e: PointerEvent) => boolean,
+    begin: (e: PointerEvent) => Promise<unknown>,
+    move: string,
+    end: string,
+  ) => {
+    let active = false;
+    let started: Promise<unknown> = Promise.resolve();
+    let inflight: Promise<unknown> | null = null;
+    let pending = false;
+    const pump = () => {
+      if (inflight || !pending) return;
+      pending = false;
+      inflight = started
+        .then(() => invoke(move, { id: noteId }))
+        .finally(() => {
+          inflight = null;
+          pump();
+        });
+    };
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !accept(e)) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      active = true;
+      started = begin(e);
     });
-  };
-  bar.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-    e.preventDefault();
-    bar.setPointerCapture(e.pointerId);
-    dragging = true;
-    const dpr = window.devicePixelRatio;
-    invoke("drag_begin", {
-      id: noteId,
-      grabX: Math.round(e.clientX * dpr),
-      grabY: Math.round(e.clientY * dpr),
+    el.addEventListener("pointermove", () => {
+      if (!active) return;
+      pending = true;
+      pump();
     });
-  });
-  bar.addEventListener("pointermove", () => {
-    if (!dragging) return;
-    movePending = true;
-    pumpMove();
-  });
-  const endDrag = async () => {
-    if (!dragging) return;
-    dragging = false;
-    await inflight;
-    await invoke("drag_move", { id: noteId }); // 놓은 위치로 마지막 한 번
-    await invoke("drag_end", { id: noteId });
+    const finish = async () => {
+      if (!active) return;
+      active = false;
+      await started;
+      await inflight;
+      await invoke(move, { id: noteId }); // 놓은 자리로 마지막 한 번
+      await invoke(end, { id: noteId });
+    };
+    el.addEventListener("pointerup", finish);
+    el.addEventListener("lostpointercapture", finish);
   };
-  bar.addEventListener("pointerup", endDrag);
-  bar.addEventListener("lostpointercapture", endDrag);
-  // 오른쪽 아래 모서리로 크기 조절
-  $("grip").addEventListener("mousedown", (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    win.startResizeDragging("SouthEast");
-  });
+
+  pointerDrag(
+    $("bar"),
+    (e) => !(e.target as HTMLElement).closest("button"),
+    (e) => {
+      const dpr = window.devicePixelRatio;
+      return invoke("drag_begin", {
+        id: noteId,
+        grabX: Math.round(e.clientX * dpr),
+        grabY: Math.round(e.clientY * dpr),
+      });
+    },
+    "drag_move",
+    "drag_end",
+  );
+  pointerDrag($("grip"), () => true, () => invoke("resize_begin", { id: noteId }), "resize_move", "resize_end");
 
   $("new-btn").addEventListener("click", () => {
     flush();

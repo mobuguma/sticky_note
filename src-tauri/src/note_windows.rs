@@ -10,9 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-use windows::Win32::Foundation::RECT;
 
-use crate::desktop_layer::{self, Mode};
+use crate::desktop_layer::{self, Layout, Mode};
 use crate::log;
 use crate::store::{Note, Store};
 
@@ -28,13 +27,29 @@ pub struct NoteWindows {
     generation: Mutex<u32>,
     /// 드래그 중인 노트의 시작 위치(화면 좌표)
     drag_origin: Mutex<HashMap<String, (i32, i32)>>,
+    /// 크기 조절 중인 노트 → (시작할 때 창 크기, 시작할 때 커서 위치). 물리 픽셀.
+    resize_origin: Mutex<HashMap<String, ((i32, i32), (i32, i32))>>,
     /// 검색 결과로 바탕화면에서 잠시 떼어 앞으로 띄운 노트 → 띄운 시각.
     /// 감시 스레드는 이 노트를 다시 붙이지 않는다.
     floating: Mutex<HashMap<String, Instant>>,
+    /// 노트를 마지막으로 배치한 화면 배치. 지금 배치가 이와 다르면 노트가 아직 옛 배치 기준으로
+    /// 놓여 있는 것이므로 위치를 저장하지 않는다(감시 스레드가 다시 배치한 뒤에 저장한다).
+    layout: Mutex<Option<Layout>>,
 }
 
 /// 접힌 노트 높이(논리 픽셀): 헤더 24 + 위아래 테두리 2
 pub const COLLAPSED_HEIGHT: f64 = 26.0;
+
+/// 크기 조절로 줄일 수 있는 가장 작은 노트(논리 픽셀). 기획서 2.2절.
+pub const MIN_SIZE: (f64, f64) = (160.0, 100.0);
+
+/// 크기 조절: 시작 크기에 커서가 움직인 만큼 더하고, 최소 크기 아래로는 줄이지 않는다.
+fn resized(start: (i32, i32), cursor0: (i32, i32), cursor: (i32, i32), min: (i32, i32)) -> (i32, i32) {
+    (
+        (start.0 + cursor.0 - cursor0.0).max(min.0),
+        (start.1 + cursor.1 - cursor0.1).max(min.1),
+    )
+}
 
 /// 노트 모서리 반지름(논리 픽셀). styles.css의 .note border-radius와 맞춘다.
 pub const CORNER_RADIUS: f64 = 12.0;
@@ -57,6 +72,14 @@ impl NoteWindows {
         self.hwnd_of(id)
             .map(|h| desktop_layer::is_window(desktop_layer::hwnd_from_raw(h)))
             .unwrap_or(false)
+    }
+
+    pub fn set_layout(&self, layout: Option<Layout>) {
+        *self.layout.lock().unwrap() = layout;
+    }
+
+    pub fn layout(&self) -> Option<Layout> {
+        *self.layout.lock().unwrap()
     }
 
     pub fn ids(&self) -> Vec<String> {
@@ -114,12 +137,10 @@ impl NoteWindows {
         } else {
             note.height
         };
-        let rect = desktop_layer::fit_to_monitors(RECT {
-            left: note.x,
-            top: note.y,
-            right: note.x + note.width,
-            bottom: note.y + height,
-        });
+        let primary = desktop_layer::primary_rect().unwrap_or_default();
+        let rect = desktop_layer::fit_to_monitors(desktop_layer::anchored_rect(
+            primary, note.right, note.top, note.width, height,
+        ));
         match desktop_layer::find_host() {
             Some(host) => {
                 if let Err(e) = desktop_layer::attach(hwnd, host, Mode::from_env(), rect) {
@@ -150,6 +171,45 @@ impl NoteWindows {
         self.sync_rect(store, id);
     }
 
+    /// 크기 조절 시작: 지금 창 크기와 커서 위치를 기억한다.
+    ///
+    /// OS 크기 조절 루프(`startResizeDragging`)는 바탕화면에 붙은 자식 창에서
+    /// 끄는 동안 노트가 바뀌지 않고 놓은 뒤에야 바뀌었다. 이동과 같은 방식으로 직접 구현한다.
+    pub fn resize_begin(&self, id: &str) {
+        let Some(h) = self.hwnd_of(id) else { return };
+        let (Some(r), Some(cursor)) =
+            (desktop_layer::screen_rect(desktop_layer::hwnd_from_raw(h)), desktop_layer::cursor_pos())
+        else {
+            return;
+        };
+        let size = (r.right - r.left, r.bottom - r.top);
+        self.resize_origin.lock().unwrap().insert(id.to_string(), (size, cursor));
+    }
+
+    /// 크기 조절 중: 커서가 움직인 만큼 창을 늘이거나 줄이고, 둥근 모서리 영역도 바로 다시 맞춘다.
+    pub fn resize_move(&self, app: &AppHandle, id: &str) {
+        let origin = self.resize_origin.lock().unwrap().get(id).copied();
+        let (Some((size, cursor0)), Some(h)) = (origin, self.hwnd_of(id)) else { return };
+        let Some(cursor) = desktop_layer::cursor_pos() else { return };
+        let scale = self.scale_of(app, id);
+        let min = (physical(scale, MIN_SIZE.0), physical(scale, MIN_SIZE.1));
+        let (w, hgt) = resized(size, cursor0, cursor, min);
+        desktop_layer::resize(desktop_layer::hwnd_from_raw(h), w, hgt);
+        self.apply_shape(app, id);
+    }
+
+    pub fn resize_end(&self, store: &Store, id: &str) {
+        self.resize_origin.lock().unwrap().remove(id);
+        self.sync_rect(store, id);
+    }
+
+    fn scale_of(&self, app: &AppHandle, id: &str) -> f64 {
+        self.label_of(id)
+            .and_then(|l| app.get_webview_window(&l))
+            .and_then(|w| w.scale_factor().ok())
+            .unwrap_or(1.0)
+    }
+
     /// 노트 창을 닫는다(휴지통으로 보낸 경우). 메인 스레드에서 호출한다.
     pub fn close(&self, app: &AppHandle, id: &str) {
         if let Some(entry) = self.entries.lock().unwrap().remove(id) {
@@ -166,22 +226,62 @@ impl NoteWindows {
     }
 
     /// 현재 창 위치·크기를 저장소에 반영한다. 바뀌었으면 true.
+    /// 화면 배치가 바뀐 뒤 아직 다시 배치하지 않았으면 저장하지 않는다(밀린 위치가 저장되지 않도록).
     pub fn sync_rect(&self, store: &Store, id: &str) -> bool {
         let Some(h) = self.hwnd_of(id) else { return false };
-        let Some(r) = desktop_layer::screen_rect(desktop_layer::hwnd_from_raw(h)) else {
+        let hwnd = desktop_layer::hwnd_from_raw(h);
+        let Some(r) = desktop_layer::screen_rect(hwnd) else { return false };
+        // 창 위치를 먼저 읽고 배치를 확인한다. 그 사이 배치가 바뀌었으면 아래에서 걸러진다.
+        let Some(known) = self.layout() else { return false };
+        if desktop_layer::primary_rect() != Some(known.primary) {
             return false;
-        };
+        }
+        if let Some(parent) = desktop_layer::parent_of(hwnd) {
+            if desktop_layer::client_origin(parent) != known.host_origin {
+                return false;
+            }
+        }
+        let (right, top) = desktop_layer::anchor_of(known.primary, r);
         store.update(|d| {
             let Some(n) = d.note_mut(id) else { return false };
             let w = r.right - r.left;
             // 접힌 노트는 높이를 저장하지 않는다(펼칠 때 돌아갈 높이를 지킨다).
             let hgt = if n.collapsed { n.height } else { r.bottom - r.top };
-            if w <= 0 || hgt <= 0 || (n.x, n.y, n.width, n.height) == (r.left, r.top, w, hgt) {
+            if w <= 0 || hgt <= 0 || (n.right, n.top, n.width, n.height) == (right, top, w, hgt) {
                 return false;
             }
-            (n.x, n.y, n.width, n.height) = (r.left, r.top, w, hgt);
+            (n.right, n.top, n.width, n.height) = (right, top, w, hgt);
             true
         })
+    }
+
+    /// 화면 배치가 바뀌었을 때(모니터 연결·해제, 해상도 변경) 모든 노트를 저장된 위치,
+    /// 즉 주 모니터 오른쪽 위 모서리에서 같은 거리로 다시 놓는다. 메인 스레드에서 호출한다.
+    pub fn relayout(&self, store: &Store, layout: Layout) {
+        let notes: Vec<Note> = store.read(|d| d.live_notes().cloned().collect());
+        for n in &notes {
+            // 검색으로 띄운 노트는 포커스를 잃을 때 지금 자리로 다시 붙는다.
+            if self.is_floating(&n.id) {
+                continue;
+            }
+            let Some(h) = self.hwnd_of(&n.id) else { continue };
+            let hwnd = desktop_layer::hwnd_from_raw(h);
+            let Some(cur) = desktop_layer::screen_rect(hwnd) else { continue };
+            // 접힌 노트는 지금 높이(헤더)를 그대로 쓴다.
+            let (w, hgt) = (cur.right - cur.left, cur.bottom - cur.top);
+            let rect = desktop_layer::fit_to_monitors(desktop_layer::anchored_rect(
+                layout.primary, n.right, n.top, w, hgt,
+            ));
+            if (rect.left, rect.top) != (cur.left, cur.top) {
+                log(format!(
+                    "relayout {}: ({}, {}) -> ({}, {})",
+                    n.id, cur.left, cur.top, rect.left, rect.top
+                ));
+                desktop_layer::move_to(hwnd, rect.left, rect.top);
+            }
+        }
+        // 노트를 모두 옮긴 뒤에 새 배치를 기록한다. 그 전까지 sync_rect는 저장하지 않는다.
+        self.set_layout(Some(layout));
     }
 
     /// 접기/펼치기. 저장소의 상태를 먼저 바꾼 뒤 창 크기를 바꾼다
@@ -281,6 +381,18 @@ pub fn spawn_watchdog(app: AppHandle, store: Arc<Store>) {
                 log(format!("host changed: {last_host:?} -> {host:?}"));
                 last_host = host;
             }
+            // 모니터를 붙이거나 떼면(해상도 변경 포함) 노트를 저장된 위치로 다시 놓는다.
+            // 다시 놓기 전에는 밀린 위치를 저장하면 안 되므로 이번 차례는 건너뛴다.
+            let layout = desktop_layer::Layout::current(host.map(desktop_layer::hwnd_from_raw));
+            if let Some(layout) = layout.filter(|l| windows.layout() != Some(*l)) {
+                log(format!("layout changed: {:?} -> {layout:?}", windows.layout()));
+                let a = app.clone();
+                let s = store.clone();
+                let _ = app.run_on_main_thread(move || {
+                    a.state::<NoteWindows>().relayout(&s, layout);
+                });
+                continue;
+            }
             let live: Vec<Note> = store.read(|d| d.live_notes().cloned().collect());
             let mut to_open = Vec::new();
             for note in &live {
@@ -337,7 +449,18 @@ pub fn spawn_watchdog(app: AppHandle, store: Arc<Store>) {
 
 #[cfg(test)]
 mod tests {
-    use super::label_to_id;
+    use super::{label_to_id, resized};
+
+    #[test]
+    fn resize_follows_cursor_delta() {
+        // 300×200에서 시작해 커서가 (+50, +30) 움직이면 350×230
+        assert_eq!(resized((300, 200), (100, 100), (150, 130), (240, 150)), (350, 230));
+    }
+
+    #[test]
+    fn resize_stops_at_min_size() {
+        assert_eq!(resized((300, 200), (100, 100), (-500, -500), (240, 150)), (240, 150));
+    }
 
     #[test]
     fn parses_label() {

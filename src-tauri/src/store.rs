@@ -26,9 +26,20 @@ pub struct Note {
     /// 마크다운 원문
     pub content: String,
     pub color: String,
-    /// 화면 좌표(물리 픽셀)
-    pub x: i32,
-    pub y: i32,
+    /// 주 모니터 오른쪽 끝에서 노트 오른쪽 끝까지 거리(물리 픽셀, 왼쪽으로 갈수록 +).
+    /// 위치를 주 모니터 오른쪽 위 모서리 기준으로 저장해서, 모니터를 붙이거나 떼도,
+    /// 주 모니터 해상도가 바뀌어도 그 모서리에서 같은 거리에 나타난다.
+    #[serde(default)]
+    pub right: i32,
+    /// 주 모니터 위 끝에서 노트 위 끝까지 거리(물리 픽셀, 아래로 갈수록 +)
+    #[serde(default)]
+    pub top: i32,
+    /// 버전 1 파일의 화면 좌표(노트 왼쪽 위). 불러온 뒤 `Data::migrate_to_top_right`가
+    /// right/top으로 바꾸고 비운다. 파일에는 다시 쓰지 않는다.
+    #[serde(default, rename = "x", skip_serializing)]
+    pub legacy_x: Option<i32>,
+    #[serde(default, rename = "y", skip_serializing)]
+    pub legacy_y: Option<i32>,
     pub width: i32,
     pub height: i32,
     #[serde(default)]
@@ -64,11 +75,27 @@ pub struct Data {
 
 impl Default for Data {
     fn default() -> Self {
-        Self { version: 1, settings: Settings::default(), notes: Vec::new() }
+        Self { version: 2, settings: Settings::default(), notes: Vec::new() }
     }
 }
 
 impl Data {
+    /// 버전 1(화면 좌표) 파일을 버전 2(주 모니터 오른쪽 위 기준)로 바꾼다.
+    /// `primary_right`·`primary_top`은 지금 주 모니터의 오른쪽 끝·위 끝(화면 좌표). 바꿨으면 true.
+    pub fn migrate_to_top_right(&mut self, primary_right: i32, primary_top: i32) -> bool {
+        if self.version >= 2 {
+            return false;
+        }
+        for n in &mut self.notes {
+            if let (Some(x), Some(y)) = (n.legacy_x.take(), n.legacy_y.take()) {
+                n.right = primary_right - (x + n.width);
+                n.top = y - primary_top;
+            }
+        }
+        self.version = 2;
+        true
+    }
+
     pub fn note(&self, id: &str) -> Option<&Note> {
         self.notes.iter().find(|n| n.id == id)
     }
@@ -387,8 +414,10 @@ mod tests {
             id: id.into(),
             content: "# 제목\n\n- [ ] 할 일".into(),
             color: "yellow".into(),
-            x: 10,
-            y: 20,
+            right: 10,
+            top: 20,
+            legacy_x: None,
+            legacy_y: None,
             width: 300,
             height: 200,
             collapsed: false,
@@ -396,6 +425,40 @@ mod tests {
             updated_at: now,
             deleted_at: None,
         }
+    }
+
+    const V1_FILE: &str = r#"{
+      "version": 1,
+      "settings": { "lastColor": "pink", "autostart": true },
+      "notes": [{
+        "id": "a", "content": "memo", "color": "yellow",
+        "x": 2000, "y": 100, "width": 300, "height": 240,
+        "createdAt": "2026-11-07T03:32:06Z", "updatedAt": "2026-11-07T03:32:06Z"
+      }]
+    }"#;
+
+    #[test]
+    fn v1_positions_migrate_to_top_right_anchor() {
+        let mut d: Data = serde_json::from_str(V1_FILE).unwrap();
+        // 주 모니터 2560px: 노트 오른쪽 끝(2300)에서 260px, 위에서 100px
+        assert!(d.migrate_to_top_right(2560, 0));
+        assert_eq!(d.version, 2);
+        let n = d.note("a").unwrap();
+        assert_eq!((n.right, n.top, n.width, n.height), (260, 100, 300, 240));
+        assert_eq!((n.legacy_x, n.legacy_y), (None, None));
+        // 한 번만 바꾼다
+        assert!(!d.migrate_to_top_right(1920, 0));
+        assert_eq!(d.note("a").unwrap().right, 260);
+    }
+
+    #[test]
+    fn v2_file_does_not_write_screen_coords() {
+        let mut d: Data = serde_json::from_str(V1_FILE).unwrap();
+        d.migrate_to_top_right(2560, 0);
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(text.contains("\"right\":260") && text.contains("\"top\":100"));
+        assert!(!text.contains("\"x\"") && !text.contains("\"y\""));
+        assert_eq!(Data::default().version, 2);
     }
 
     fn temp_dir(name: &str) -> PathBuf {

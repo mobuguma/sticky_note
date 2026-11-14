@@ -271,6 +271,55 @@ pub fn fit_to_monitors(rect: RECT) -> RECT {
     }
 }
 
+/// 창의 클라이언트 영역 왼쪽 위(화면 좌표). 자식 창의 위치는 이 점을 기준으로 정해진다.
+pub fn client_origin(h: HWND) -> Option<(i32, i32)> {
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    let mut pt = POINT::default();
+    unsafe { ClientToScreen(h, &mut pt).ok().ok()? };
+    Some((pt.x, pt.y))
+}
+
+/// 주 모니터 전체 영역(화면 좌표, 물리 픽셀)
+pub fn primary_rect() -> Option<RECT> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    };
+    unsafe {
+        let primary = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(primary, &mut info).ok().ok()?;
+        Some(info.rcMonitor)
+    }
+}
+
+/// 주 모니터 오른쪽 위 모서리 기준 거리(`right`, `top`)와 크기로 노트의 화면 영역을 구한다.
+pub fn anchored_rect(primary: RECT, right: i32, top: i32, width: i32, height: i32) -> RECT {
+    let r = primary.right - right;
+    let t = primary.top + top;
+    RECT { left: r - width, top: t, right: r, bottom: t + height }
+}
+
+/// 노트의 화면 영역을 주 모니터 오른쪽 위 모서리 기준 거리(`right`, `top`)로 바꾼다.
+pub fn anchor_of(primary: RECT, rect: RECT) -> (i32, i32) {
+    (primary.right - rect.right, rect.top - primary.top)
+}
+
+/// 노트 화면 위치를 좌우하는 화면 배치. 이게 바뀌면(모니터 연결·해제, 해상도 변경)
+/// 저장된 위치로 노트를 다시 놓아야 한다.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    pub primary: RECT,
+    /// 바탕화면 호스트의 클라이언트 원점. 왼쪽·위쪽에 모니터를 붙이면 호스트가 넓어지며 바뀌고,
+    /// 자식으로 붙은 노트는 이 원점을 기준으로 위치를 지키므로 화면에서 함께 밀린다.
+    pub host_origin: Option<(i32, i32)>,
+}
+
+impl Layout {
+    pub fn current(host: Option<HWND>) -> Option<Layout> {
+        Some(Layout { primary: primary_rect()?, host_origin: host.and_then(client_origin) })
+    }
+}
+
 pub fn screen_rect(h: HWND) -> Option<RECT> {
     let mut r = RECT::default();
     unsafe { GetWindowRect(h, &mut r).ok()? };
@@ -312,5 +361,33 @@ pub fn diag(note: HWND, mode: Mode) -> Diag {
             is_child_style: style & WS_CHILD.0 as isize != 0,
             rect: screen_rect(note).map(|r| [r.left, r.top, r.right, r.bottom]),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{anchor_of, anchored_rect};
+    use windows::Win32::Foundation::RECT;
+
+    const PRIMARY: RECT = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+
+    #[test]
+    fn anchor_is_distance_from_primary_top_right() {
+        let note = RECT { left: 2000, top: 100, right: 2300, bottom: 340 };
+        assert_eq!(anchor_of(PRIMARY, note), (260, 100));
+    }
+
+    #[test]
+    fn anchored_rect_roundtrips() {
+        let r = anchored_rect(PRIMARY, 260, 100, 300, 240);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (2000, 100, 2300, 340));
+    }
+
+    #[test]
+    fn keeps_distance_when_primary_resolution_changes() {
+        // 주 모니터가 1920px로 바뀌어도 오른쪽 끝에서 260px 떨어진 자리에 둔다.
+        let small = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let r = anchored_rect(small, 260, 100, 300, 240);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (1360, 100, 1660, 340));
     }
 }

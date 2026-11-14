@@ -45,12 +45,16 @@ fn new_note_record(app: &AppHandle, store: &Store, near: Option<&str>, content: 
     let scale = scale_factor(app);
     let (dw, dh) = ((DEFAULT_SIZE.0 * scale) as i32, (DEFAULT_SIZE.1 * scale) as i32);
     let offset = (CASCADE * scale) as i32;
-    let (x, y, width, height, color) = store.read(|d| {
+    // 위치는 주 모니터 오른쪽 위 모서리에서 잰 거리다(store::Note 참고).
+    let primary_width = desktop_layer::primary_rect().map(|r| r.right - r.left).unwrap_or(0);
+    let (right, top, width, height, color) = store.read(|d| {
         match near.and_then(|id| d.note(id)) {
             // 새 노트는 옆 노트가 아니라 마지막으로 고른 색을 이어받는다(기획서 4.4).
-            Some(n) => (n.x + offset, n.y + offset, n.width, n.height, d.settings.last_color.clone()),
+            // 오른쪽 아래로 어긋나게 놓는다.
+            Some(n) => (n.right - offset, n.top + offset, n.width, n.height, d.settings.last_color.clone()),
+            // 주 모니터 왼쪽 위에서 (200, 200) 떨어진 자리
             None => (
-                (200.0 * scale) as i32,
+                primary_width - (200.0 * scale) as i32 - dw,
                 (200.0 * scale) as i32,
                 dw,
                 dh,
@@ -63,8 +67,10 @@ fn new_note_record(app: &AppHandle, store: &Store, near: Option<&str>, content: 
         id: ulid::Ulid::generate().to_string(),
         content: content.into(),
         color,
-        x,
-        y,
+        right,
+        top,
+        legacy_x: None,
+        legacy_y: None,
         width,
         height,
         collapsed: false,
@@ -403,6 +409,21 @@ fn drag_end(windows: State<NoteWindows>, store: State<Arc<Store>>, id: String) {
     windows.drag_end(&store, &id);
 }
 
+#[tauri::command]
+fn resize_begin(windows: State<NoteWindows>, id: String) {
+    windows.resize_begin(&id);
+}
+
+#[tauri::command]
+fn resize_move(app: AppHandle, windows: State<NoteWindows>, id: String) {
+    windows.resize_move(&app, &id);
+}
+
+#[tauri::command]
+fn resize_end(windows: State<NoteWindows>, store: State<Arc<Store>>, id: String) {
+    windows.resize_end(&store, &id);
+}
+
 /// 클릭한 노트를 다른 노트들 위로 올린다(바탕화면 레이어 안에서만. 일반 앱 창보다 위로 가지는 않는다).
 #[tauri::command]
 fn raise_note(windows: State<NoteWindows>, id: String) {
@@ -469,7 +490,7 @@ pub fn run() {
             None,
         ))
         .manage(NoteWindows::default())
-        .invoke_handler(tauri::generate_handler![get_note, set_content, set_color, new_note, delete_note, raise_note, drag_begin, drag_move, drag_end, set_collapsed, search_notes, hide_search, focus_note, diag])
+        .invoke_handler(tauri::generate_handler![get_note, set_content, set_color, new_note, delete_note, raise_note, drag_begin, drag_move, drag_end, resize_begin, resize_move, resize_end, set_collapsed, search_notes, hide_search, focus_note, diag])
         .setup(|app| {
             let dir = std::env::var_os("STICKY_DATA_DIR")
                 .map(PathBuf::from)
@@ -479,6 +500,11 @@ pub fn run() {
             log(format!("start: data dir {}", dir.display()));
 
             let store = Store::load(&dir);
+            if let Some(p) = desktop_layer::primary_rect() {
+                if store.update(|d| d.migrate_to_top_right(p.right, p.top)) {
+                    log("store: positions now anchored to primary monitor top-right (v2)");
+                }
+            }
             store.spawn_saver();
             spawn_daily_backup(store.clone());
             app.manage(store.clone());
@@ -500,6 +526,7 @@ pub fn run() {
                 });
             }
             let windows = app.state::<NoteWindows>();
+            windows.set_layout(desktop_layer::Layout::current(desktop_layer::find_host()));
             for note in store.read(|d| d.live_notes().cloned().collect::<Vec<_>>()) {
                 windows.open(handle, &note);
             }
