@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use windows::Win32::Foundation::RECT;
 
 use crate::desktop_layer::{self, Layout, Mode};
 use crate::log;
@@ -49,6 +50,40 @@ fn resized(start: (i32, i32), cursor0: (i32, i32), cursor: (i32, i32), min: (i32
         (start.0 + cursor.0 - cursor0.0).max(min.0),
         (start.1 + cursor.1 - cursor0.1).max(min.1),
     )
+}
+
+/// 주 모니터 영역이 바뀐 뒤 이만큼 그대로 유지돼야 새 영역 기준으로 노트를 다시 놓는다.
+/// 모니터를 연결하는 동안 주 모니터가 몇 초간 다른 크기로 잡히는 일이 있다(로그에서 약 8초).
+pub const PRIMARY_SETTLE: Duration = Duration::from_secs(10);
+
+#[derive(Debug, PartialEq)]
+enum LayoutAction {
+    /// 배치가 그대로다.
+    None,
+    /// 주 모니터 영역이 바뀌었지만 아직 자리 잡지 않았다. 노트를 그대로 두고 저장도 하지 않는다.
+    Wait,
+    /// `anchor`(주 모니터 영역) 기준으로 저장된 위치에 노트를 다시 놓고 `record`를 배치로 기록한다.
+    Relayout { anchor: RECT, record: Layout },
+}
+
+/// 마지막으로 노트를 놓은 배치(`applied`)와 지금 배치(`live`)를 비교해 할 일을 정한다.
+/// `primary_stable_for`는 지금 주 모니터 영역이 같은 값으로 유지된 시간이다.
+fn decide_layout(applied: Layout, live: Layout, primary_stable_for: Duration) -> LayoutAction {
+    if live == applied {
+        return LayoutAction::None;
+    }
+    if live.primary == applied.primary || primary_stable_for >= PRIMARY_SETTLE {
+        // 호스트 원점만 바뀌었으면(왼쪽·위쪽 모니터 연결·해제) 원래 위치가 분명하므로 바로 되돌린다.
+        // 주 모니터 영역이 바뀌고 자리 잡았으면 새 영역 기준으로 놓는다.
+        return LayoutAction::Relayout { anchor: live.primary, record: live };
+    }
+    if live.host_origin != applied.host_origin {
+        // 주 모니터가 흔들리는 중에 호스트 원점이 바뀌어 노트가 밀렸다.
+        // 옛 영역 기준으로 제자리를 지키고, 주 모니터는 옛 값으로 기록해 계속 기다린다.
+        let record = Layout { primary: applied.primary, host_origin: live.host_origin };
+        return LayoutAction::Relayout { anchor: applied.primary, record };
+    }
+    LayoutAction::Wait
 }
 
 /// 노트 모서리 반지름(논리 픽셀). styles.css의 .note border-radius와 맞춘다.
@@ -256,8 +291,9 @@ impl NoteWindows {
     }
 
     /// 화면 배치가 바뀌었을 때(모니터 연결·해제, 해상도 변경) 모든 노트를 저장된 위치,
-    /// 즉 주 모니터 오른쪽 위 모서리에서 같은 거리로 다시 놓는다. 메인 스레드에서 호출한다.
-    pub fn relayout(&self, store: &Store, layout: Layout) {
+    /// 즉 `anchor`(주 모니터 영역) 오른쪽 위 모서리에서 같은 거리로 다시 놓고 `record`를 배치로 기록한다.
+    /// 메인 스레드에서 호출한다.
+    pub fn relayout(&self, store: &Store, anchor: RECT, record: Layout) {
         let notes: Vec<Note> = store.read(|d| d.live_notes().cloned().collect());
         for n in &notes {
             // 검색으로 띄운 노트는 포커스를 잃을 때 지금 자리로 다시 붙는다.
@@ -270,7 +306,7 @@ impl NoteWindows {
             // 접힌 노트는 지금 높이(헤더)를 그대로 쓴다.
             let (w, hgt) = (cur.right - cur.left, cur.bottom - cur.top);
             let rect = desktop_layer::fit_to_monitors(desktop_layer::anchored_rect(
-                layout.primary, n.right, n.top, w, hgt,
+                anchor, n.right, n.top, w, hgt,
             ));
             if (rect.left, rect.top) != (cur.left, cur.top) {
                 log(format!(
@@ -281,7 +317,7 @@ impl NoteWindows {
             }
         }
         // 노트를 모두 옮긴 뒤에 새 배치를 기록한다. 그 전까지 sync_rect는 저장하지 않는다.
-        self.set_layout(Some(layout));
+        self.set_layout(Some(record));
     }
 
     /// 접기/펼치기. 저장소의 상태를 먼저 바꾼 뒤 창 크기를 바꾼다
@@ -372,6 +408,8 @@ impl NoteWindows {
 pub fn spawn_watchdog(app: AppHandle, store: Arc<Store>) {
     std::thread::spawn(move || {
         let mut last_host: Option<isize> = None;
+        // 지금 주 모니터 영역과, 그 값이 처음 보인 시각
+        let mut primary_since: Option<(RECT, Instant)> = None;
         loop {
             std::thread::sleep(Duration::from_millis(1000));
             let windows = app.state::<NoteWindows>();
@@ -383,15 +421,28 @@ pub fn spawn_watchdog(app: AppHandle, store: Arc<Store>) {
             }
             // 모니터를 붙이거나 떼면(해상도 변경 포함) 노트를 저장된 위치로 다시 놓는다.
             // 다시 놓기 전에는 밀린 위치를 저장하면 안 되므로 이번 차례는 건너뛴다.
-            let layout = desktop_layer::Layout::current(host.map(desktop_layer::hwnd_from_raw));
-            if let Some(layout) = layout.filter(|l| windows.layout() != Some(*l)) {
-                log(format!("layout changed: {:?} -> {layout:?}", windows.layout()));
-                let a = app.clone();
-                let s = store.clone();
-                let _ = app.run_on_main_thread(move || {
-                    a.state::<NoteWindows>().relayout(&s, layout);
-                });
-                continue;
+            let live = desktop_layer::Layout::current(host.map(desktop_layer::hwnd_from_raw));
+            if let (Some(live), Some(applied)) = (live, windows.layout()) {
+                if primary_since.is_none_or(|(p, _)| p != live.primary) {
+                    if primary_since.is_some() {
+                        log(format!("primary monitor changed: {:?} (waiting to settle)", live.primary));
+                    }
+                    primary_since = Some((live.primary, Instant::now()));
+                }
+                let stable_for = primary_since.map(|(_, t)| t.elapsed()).unwrap_or_default();
+                match decide_layout(applied, live, stable_for) {
+                    LayoutAction::None => {}
+                    LayoutAction::Wait => continue,
+                    LayoutAction::Relayout { anchor, record } => {
+                        log(format!("layout changed: {applied:?} -> {live:?}, anchor {anchor:?}"));
+                        let a = app.clone();
+                        let s = store.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            a.state::<NoteWindows>().relayout(&s, anchor, record);
+                        });
+                        continue;
+                    }
+                }
             }
             let live: Vec<Note> = store.read(|d| d.live_notes().cloned().collect());
             let mut to_open = Vec::new();
@@ -449,7 +500,55 @@ pub fn spawn_watchdog(app: AppHandle, store: Arc<Store>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{label_to_id, resized};
+    use super::{LayoutAction, PRIMARY_SETTLE, decide_layout, label_to_id, resized};
+    use crate::desktop_layer::Layout;
+    use std::time::Duration;
+    use windows::Win32::Foundation::RECT;
+
+    const P4K: RECT = RECT { left: 0, top: 0, right: 3840, bottom: 2160 };
+    const P1080: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+
+    fn layout(primary: RECT, origin: (i32, i32)) -> Layout {
+        Layout { primary, host_origin: Some(origin) }
+    }
+
+    #[test]
+    fn same_layout_does_nothing() {
+        let l = layout(P4K, (-1080, 0));
+        assert_eq!(decide_layout(l, l, Duration::ZERO), LayoutAction::None);
+    }
+
+    #[test]
+    fn host_shift_is_undone_right_away() {
+        // 왼쪽 모니터 연결: 주 모니터는 그대로, 호스트 원점만 바뀜 → 기다리지 않고 바로 되돌린다
+        let (old, new) = (layout(P4K, (0, 0)), layout(P4K, (-1080, 0)));
+        assert_eq!(
+            decide_layout(old, new, Duration::ZERO),
+            LayoutAction::Relayout { anchor: P4K, record: new }
+        );
+    }
+
+    #[test]
+    fn primary_change_waits_until_settled() {
+        let (old, new) = (layout(P4K, (-1080, 0)), layout(P1080, (-1080, 0)));
+        assert_eq!(decide_layout(old, new, Duration::from_secs(1)), LayoutAction::Wait);
+        assert_eq!(
+            decide_layout(old, new, PRIMARY_SETTLE),
+            LayoutAction::Relayout { anchor: P1080, record: new }
+        );
+    }
+
+    #[test]
+    fn host_shift_while_primary_unsettled_keeps_notes_in_place() {
+        // 연결 중 흔들림: 주 모니터 크기가 아직 안 정해졌는데 호스트 원점도 바뀜
+        // → 지금 주 모니터 기준(옛 크기)으로 제자리를 지키고, 주 모니터는 옛 값으로 기록해 계속 기다린다
+        let old = layout(P4K, (-1080, 0));
+        let new = layout(P1080, (-4920, -1404));
+        assert_eq!(
+            decide_layout(old, new, Duration::from_secs(1)),
+            LayoutAction::Relayout { anchor: P4K, record: layout(P4K, (-4920, -1404)) }
+        );
+    }
 
     #[test]
     fn resize_follows_cursor_delta() {
