@@ -1,5 +1,7 @@
 //! Sticky Note — 1단계: 편집기, 자동 저장·복원, 여러 노트 창.
 
+#[cfg(windows)]
+mod autostart;
 mod desktop_layer;
 mod note_windows;
 mod store;
@@ -236,19 +238,56 @@ fn autostart_managed() -> bool {
     !cfg!(debug_assertions) && std::env::var_os("STICKY_DATA_DIR").is_none()
 }
 
-/// 설정값을 Windows 시작 프로그램(HKCU Run)에 반영한다. exe 위치가 바뀌었으면 새 경로로 다시 등록된다.
-fn apply_autostart(app: &AppHandle, on: bool) {
+/// 자동 실행 반영을 한 번에 하나씩만 하도록 막는다(트레이에서 빠르게 여러 번 눌렀을 때).
+static AUTOSTART_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 저장된 설정값을 Windows 자동 실행에 반영한다. 작업 스케줄러의 로그온 작업을 쓰고,
+/// 등록에 실패하면 예전 방식(HKCU Run)으로 되돌아간다. exe 위치가 바뀌었으면 새 경로로 다시 등록된다.
+/// schtasks.exe 실행에 시간이 걸리므로 별도 스레드에서 한다. `_on`은 로그용이고, 실제 값은 저장소에서 읽는다.
+fn apply_autostart(app: &AppHandle, _on: bool) {
     if !autostart_managed() {
-        log(format!("autostart: {on} (dev/test run, registry untouched)"));
+        log(format!("autostart: {_on} (dev/test run, task and registry untouched)"));
         return;
     }
-    use tauri_plugin_autostart::ManagerExt;
-    let launcher = app.autolaunch();
-    let result = if on { launcher.enable() } else { launcher.disable() };
-    match result {
-        Ok(()) => log(format!("autostart: {}", if on { "enabled" } else { "disabled" })),
-        Err(e) => log(format!("autostart: failed to set {on}: {e}")),
-    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _guard = AUTOSTART_LOCK.lock().unwrap();
+        // 잠금을 얻은 뒤에 읽어야 마지막으로 바꾼 값이 최종 상태가 된다.
+        let on = app.state::<Arc<Store>>().read(|d| d.settings.autostart);
+        use tauri_plugin_autostart::ManagerExt;
+        let run_key = app.autolaunch();
+        let run_key_on = run_key.is_enabled().unwrap_or(false);
+        if on {
+            match autostart::enable() {
+                Ok(()) => {
+                    // 예전 버전이 HKCU Run에 등록해 둔 항목은 지운다(두 번 실행되지 않게).
+                    if run_key_on {
+                        if let Err(e) = run_key.disable() {
+                            log(format!("autostart: failed to remove Run entry: {e}"));
+                        }
+                    }
+                    log("autostart: enabled (logon task)");
+                }
+                Err(e) => {
+                    log(format!("autostart: logon task failed: {e} -> Run entry"));
+                    match run_key.enable() {
+                        Ok(()) => log("autostart: enabled (Run entry)"),
+                        Err(e) => log(format!("autostart: failed to enable: {e}")),
+                    }
+                }
+            }
+        } else {
+            if let Err(e) = autostart::disable() {
+                log(format!("autostart: failed to remove logon task: {e}"));
+            }
+            if run_key_on {
+                if let Err(e) = run_key.disable() {
+                    log(format!("autostart: failed to remove Run entry: {e}"));
+                }
+            }
+            log("autostart: disabled");
+        }
+    });
 }
 
 /// 트레이에서 자동 실행을 켜고 끈다.
@@ -526,9 +565,16 @@ pub fn run() {
                 });
             }
             let windows = app.state::<NoteWindows>();
-            windows.set_layout(desktop_layer::Layout::current(desktop_layer::find_host()));
-            for note in store.read(|d| d.live_notes().cloned().collect::<Vec<_>>()) {
-                windows.open(handle, &note);
+            let host = desktop_layer::find_host();
+            windows.set_layout(desktop_layer::Layout::current(host));
+            if host.is_some() {
+                for note in store.read(|d| d.live_notes().cloned().collect::<Vec<_>>()) {
+                    windows.open(handle, &note);
+                }
+            } else {
+                // 로그온 직후라 바탕화면이 아직 준비되지 않았다. 지금 열면 노트가 바탕화면에 붙지 못하고
+                // 일반 창으로 떠 버린다. 감시 스레드가 바탕화면이 생기는 대로 연다.
+                log("setup: desktop host not ready -> notes open when it appears");
             }
             apply_autostart(handle, store.read(|d| d.settings.autostart));
             setup_tray(app)?;

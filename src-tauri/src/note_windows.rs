@@ -44,6 +44,11 @@ pub const COLLAPSED_HEIGHT: f64 = 26.0;
 /// 크기 조절로 줄일 수 있는 가장 작은 노트(논리 픽셀). 기획서 2.2절.
 pub const MIN_SIZE: (f64, f64) = (160.0, 100.0);
 
+/// 노트 창을 처음 보일 때 두는 화면 밖 위치(물리 픽셀). 바탕화면에 붙일 때 제자리로 옮긴다.
+/// Windows 창 좌표는 16비트 범위(±32767) 안이어야 해서 논리 픽셀로 주면 배율에 따라 넘친다
+/// (125%에서 -32000 → -40000, 위치가 무시되고 (128, 128)에 나타났다).
+const OFFSCREEN: i32 = -32000;
+
 /// 크기 조절: 시작 크기에 커서가 움직인 만큼 더하고, 최소 크기 아래로는 줄이지 않는다.
 fn resized(start: (i32, i32), cursor0: (i32, i32), cursor: (i32, i32), min: (i32, i32)) -> (i32, i32) {
     (
@@ -140,6 +145,7 @@ impl NoteWindows {
         };
         let url = WebviewUrl::App(format!("index.html?id={}", note.id).into());
         let built = WebviewWindowBuilder::new(app, &label, url)
+            .inner_size(MIN_SIZE.0, COLLAPSED_HEIGHT)
             .title("Sticky Note")
             .decorations(false)
             .transparent(true)
@@ -155,6 +161,10 @@ impl NoteWindows {
                 return;
             }
         };
+        // 화면 밖에서 보인다. 그냥 보이면 Windows 기본 위치(왼쪽 위부터 계단식)에 빈 창으로
+        // 나타났다가 바탕화면에 붙으며 제자리로 옮겨진다. 부팅 직후처럼 느릴 때 노트 수만큼 창이
+        // 우르르 보였던 원인. 아래 attach가 저장된 위치·크기로 옮긴다.
+        let _ = win.set_position(tauri::PhysicalPosition::new(OFFSCREEN, OFFSCREEN));
         let _ = win.show(); // SetParent보다 먼저
         let Ok(h) = win.hwnd() else {
             log(format!("open {}: no hwnd", note.id));
@@ -176,13 +186,24 @@ impl NoteWindows {
         let rect = desktop_layer::fit_to_monitors(desktop_layer::anchored_rect(
             primary, note.right, note.top, note.width, height,
         ));
-        match desktop_layer::find_host() {
-            Some(host) => {
-                if let Err(e) = desktop_layer::attach(hwnd, host, Mode::from_env(), rect) {
+        let attached = match desktop_layer::find_host() {
+            Some(host) => match desktop_layer::attach(hwnd, host, Mode::from_env(), rect) {
+                Ok(()) => true,
+                Err(e) => {
                     log(format!("open {}: attach failed: {e}", note.id));
+                    false
                 }
+            },
+            None => {
+                log(format!("open {}: desktop host not found", note.id));
+                false
             }
-            None => log(format!("open {}: desktop host not found", note.id)),
+        };
+        if !attached {
+            // 화면 밖에 남겨 두면 보이지도 않고, 그 위치가 저장돼 버린다. 일반 창으로라도 제자리에 둔다.
+            // 감시 스레드가 바탕화면이 생기면 이 위치 그대로 붙인다.
+            desktop_layer::resize(hwnd, rect.right - rect.left, rect.bottom - rect.top);
+            desktop_layer::move_to(hwnd, rect.left, rect.top);
         }
         self.apply_shape(app, &note.id);
     }

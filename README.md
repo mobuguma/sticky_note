@@ -41,7 +41,7 @@ Cute, but not flimsy: it saves as you type, keeps deleted notes for 30 days, and
   so notes stay in place when you plug in or unplug another monitor or change the resolution.
 - **Trash and daily backups**: deleted notes can be restored for 30 days, and a backup is saved once a day.
 - **Search**: find text across every note from one window.
-- **Lives in the tray**: starts with Windows and is controlled from the tray icon.
+- **Lives in the tray**: starts right after you sign in to Windows and is controlled from the tray icon.
 
 ## Install
 
@@ -94,6 +94,8 @@ Versions before this change can't read a version 2 file.
 ## Known limitations
 
 - Windows only. Tested on Windows 11 25H2.
+- Autostart is a Task Scheduler logon task named `Sticky Note`, so it doesn't appear in Task Manager's Startup apps.
+  Turn it off from the tray menu. (A Startup-apps entry would launch a minute or more after sign-in.)
 - Pinning to the desktop relies on undocumented shell windows (`Progman` / `WorkerW`).
   If a Windows update changes that structure, notes may stop attaching to the desktop.
 - When the primary monitor's resolution changes, notes move to their new positions after it has stayed the same for 10 seconds.
@@ -113,7 +115,7 @@ npm run tauri build                    # installer: src-tauri\target\release\bun
 npm run tauri build -- --no-bundle     # executable only: src-tauri\target\release\sticky-note.exe
 ```
 
-- Test data folder: set the `STICKY_DATA_DIR` environment variable. When it's set, the Windows startup entry is left untouched.
+- Test data folder: set the `STICKY_DATA_DIR` environment variable. When it's set, the autostart task is left untouched.
 - The icon source is `app-icon.svg`. After editing it, regenerate with `npx tauri icon app-icon.svg` (the android and ios folders can be deleted).
 - Design notes and decision log (Korean): [`docs/PLAN.md`](docs/PLAN.md)
 - The demo GIF (`docs/demo.gif`) is recorded from a stage page in `demo/` that runs the real note UI with English dummy data.

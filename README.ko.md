@@ -41,7 +41,7 @@ Sticky Note는 Windows 바탕화면에서 쓰는 스티키 노트 앱이에요.
   다른 모니터를 연결하거나 빼도, 해상도를 바꿔도 노트가 제자리에 있습니다.
 - **휴지통과 자동 백업**: 지운 노트는 30일 동안 복구할 수 있고, 하루 한 번 백업을 남깁니다.
 - **검색**: 모든 노트의 내용을 한 창에서 찾습니다.
-- **트레이 상주**: Windows 시작 시 자동 실행되고 트레이 아이콘으로 다룹니다.
+- **트레이 상주**: Windows에 로그인하면 바로 실행되고 트레이 아이콘으로 다룹니다.
 
 ## 설치
 
@@ -92,6 +92,8 @@ npm run tauri build
 ## 알려진 제약
 
 - Windows 전용입니다. Windows 11 25H2에서 확인했습니다.
+- 자동 실행은 작업 스케줄러의 로그온 작업(`Sticky Note`)으로 등록되므로 작업 관리자의 시작 앱 목록에는 보이지 않습니다.
+  끄려면 트레이 메뉴를 쓰세요. (시작 앱으로 등록하면 로그인하고 1분 넘게 지나서야 실행됩니다.)
 - 바탕화면 레이어에 붙이는 방식은 문서화되지 않은 셸 창 구조(`Progman` / `WorkerW`)에 기댑니다.
   Windows 업데이트로 이 구조가 바뀌면 노트가 바탕화면에 붙지 않을 수 있습니다.
 - 주 모니터 해상도가 바뀌면, 바뀐 해상도가 10초 동안 유지된 뒤에 노트를 새 위치로 옮깁니다.
@@ -111,7 +113,7 @@ npm run tauri build                    # 설치 파일: src-tauri\target\release
 npm run tauri build -- --no-bundle     # 실행 파일만: src-tauri\target\release\sticky-note.exe
 ```
 
-- 테스트용 데이터 폴더: 환경변수 `STICKY_DATA_DIR`. 지정하면 Windows 시작 프로그램 등록은 건드리지 않습니다.
+- 테스트용 데이터 폴더: 환경변수 `STICKY_DATA_DIR`. 지정하면 자동 실행 작업은 건드리지 않습니다.
 - 아이콘 원본은 `app-icon.svg`. 바꾼 뒤 `npx tauri icon app-icon.svg`로 다시 만듭니다(android·ios 폴더는 지워도 됩니다).
 - 설계와 결정 기록: [`docs/PLAN.md`](docs/PLAN.md)
 - 데모 GIF(`docs/demo.gif`)는 `demo/`의 무대 페이지에서 실제 노트 UI를 영어 더미 데이터로 띄워 녹화합니다.
