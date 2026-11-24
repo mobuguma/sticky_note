@@ -206,22 +206,53 @@ pub fn resize(h: HWND, width: i32, height: i32) {
     }
 }
 
-/// 창 모양을 모서리가 둥근 사각형으로 자른다(물리 픽셀).
+/// 창의 위치와 크기를 한 번에 바꾼다(화면 좌표, 물리 픽셀). 자식 창이면 부모 기준 좌표로 바꾼다.
+/// 왼쪽·위쪽 변으로 크기를 조절할 때 쓴다(옮기기와 늘리기를 따로 하면 반대쪽 변이 흔들린다).
+pub fn set_rect(h: HWND, rect: RECT) {
+    let mut pt = POINT { x: rect.left, y: rect.top };
+    unsafe {
+        if let Some(parent) = parent_of(h) {
+            if GetWindowLongPtrW(h, GWL_STYLE) & WS_CHILD.0 as isize != 0 {
+                let _ = ScreenToClient(parent, &mut pt);
+            }
+        }
+        let _ = SetWindowPos(
+            h,
+            None,
+            pt.x,
+            pt.y,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// 창 모양을 "노트 사각형 + 기울어진 테이프"로 자른다(창 기준 물리 픽셀).
+/// `note_top`은 노트 사각형의 위 끝(그 위는 테이프가 튀어나오는 여백), `tape`는 테이프 외곽 다각형.
 ///
 /// 바탕화면 레이어에 붙은 자식 창은 투명한 부분이 아래에 겹친 다른 노트가 아니라
-/// 바탕화면(부모)을 비춘다. 그래서 투명 여백이나 둥근 모서리 바깥이 겹친 노트 위에서
-/// 배경 띠처럼 보였다. 창 영역 자체를 노트 모양으로 잘라 그 부분을 창에서 빼 버린다.
+/// 바탕화면(부모)을 비춘다. 그래서 테이프 둘레의 투명 여백이 겹친 노트 위에서
+/// 배경 조각처럼 보인다. 창 영역 자체를 노트 모양으로 잘라 그 부분을 창에서 빼 버린다.
 /// 크기가 바뀔 때마다 다시 호출해야 한다.
-pub fn set_round_shape(h: HWND, radius: i32) {
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+pub fn set_note_shape(h: HWND, note_top: i32, tape: &[(i32, i32)]) {
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreatePolygonRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR, WINDING,
+    };
     let Some(r) = screen_rect(h) else { return };
     let (w, hgt) = (r.right - r.left, r.bottom - r.top);
     if w <= 0 || hgt <= 0 {
         return;
     }
+    let pts: Vec<POINT> = tape.iter().map(|&(x, y)| POINT { x, y }).collect();
     unsafe {
-        // 끝 좌표는 포함되지 않으므로 +1. 타원 지름 = 반지름 × 2.
-        let rgn = CreateRoundRectRgn(0, 0, w + 1, hgt + 1, radius * 2, radius * 2);
+        // 끝 좌표는 포함되지 않는다.
+        let rgn = CreateRectRgn(0, note_top, w, hgt);
+        if pts.len() >= 3 {
+            let poly = CreatePolygonRgn(&pts, WINDING);
+            CombineRgn(Some(rgn), Some(rgn), Some(poly), RGN_OR);
+            let _ = DeleteObject(poly.into());
+        }
         // 성공하면 영역의 소유권은 시스템으로 넘어간다(따로 지우지 않는다).
         SetWindowRgn(h, Some(rgn), true);
     }

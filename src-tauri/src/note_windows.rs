@@ -28,8 +28,8 @@ pub struct NoteWindows {
     generation: Mutex<u32>,
     /// 드래그 중인 노트의 시작 위치(화면 좌표)
     drag_origin: Mutex<HashMap<String, (i32, i32)>>,
-    /// 크기 조절 중인 노트 → (시작할 때 창 크기, 시작할 때 커서 위치). 물리 픽셀.
-    resize_origin: Mutex<HashMap<String, ((i32, i32), (i32, i32))>>,
+    /// 크기 조절 중인 노트 → (시작할 때 창 영역, 시작할 때 커서 위치, 잡은 변). 물리 픽셀.
+    resize_origin: Mutex<HashMap<String, (RECT, (i32, i32), Edges)>>,
     /// 검색 결과로 바탕화면에서 잠시 떼어 앞으로 띄운 노트 → 띄운 시각.
     /// 감시 스레드는 이 노트를 다시 붙이지 않는다.
     floating: Mutex<HashMap<String, Instant>>,
@@ -38,23 +38,100 @@ pub struct NoteWindows {
     layout: Mutex<Option<Layout>>,
 }
 
-/// 접힌 노트 높이(논리 픽셀): 헤더 24 + 위아래 테두리 2
-pub const COLLAPSED_HEIGHT: f64 = 26.0;
+/// 노트 창 맨 위에서 노트 사각형 위 끝까지의 여백(논리 픽셀). 테이프가 노트 위로 튀어나오는 자리다.
+/// 테이프(72×24)는 노트 위 끝에 세로 가운데가 오도록 붙고 ±8도까지 기운다.
+/// 기운 테이프 높이의 절반 = (72·sin8° + 24·cos8°) / 2 ≈ 16.9 → 18.
+/// 창 크기·위치와 저장되는 값은 모두 이 여백을 포함한 창 기준이다. styles.css의 --tape-margin과 맞춘다.
+pub const TAPE_MARGIN: f64 = 18.0;
+/// 테이프 크기(논리 픽셀). 노트 크기와 상관없이 고정.
+pub const TAPE_SIZE: (f64, f64) = (72.0, 24.0);
+/// 상단 바 높이(논리 픽셀)
+pub const BAR_HEIGHT: f64 = 28.0;
 
-/// 크기 조절로 줄일 수 있는 가장 작은 노트(논리 픽셀). 기획서 2.2절.
-pub const MIN_SIZE: (f64, f64) = (160.0, 100.0);
+/// 접힌 노트 창 높이(논리 픽셀): 테이프 여백 + 상단 바
+pub const COLLAPSED_HEIGHT: f64 = TAPE_MARGIN + BAR_HEIGHT;
+
+/// 노트 최소 크기(테이프 제외, 논리 픽셀). 상세 설계서: 120×120.
+pub const MIN_NOTE: (f64, f64) = (120.0, 120.0);
+/// 창 최소 크기(논리 픽셀) = 노트 최소 크기 + 테이프 여백
+pub const MIN_SIZE: (f64, f64) = (MIN_NOTE.0, MIN_NOTE.1 + TAPE_MARGIN);
+
+/// 테이프 외곽선(가장자리가 찢긴 모양). SVG 원본(viewBox 74×24) 좌표.
+/// 창 모양을 자를 때 쓴다. index.html의 테이프 SVG polygon과 같은 점들이다.
+const TAPE_OUTLINE: [(f64, f64); 22] = [
+    (74.0, 15.47), (72.22, 11.1), (73.56, 9.06), (72.49, 6.42), (73.52, 3.1), (72.22, 1.2), (73.9, 0.0),
+    (72.19, 0.0), (1.23, 0.0), (0.0, 1.2), (1.76, 3.42), (0.35, 5.55), (1.76, 8.97), (0.0, 11.1),
+    (2.12, 16.28), (0.0, 19.15), (2.12, 21.0), (0.45, 24.0), (72.19, 24.0), (73.13, 24.0), (73.82, 21.32),
+    (72.22, 19.79),
+];
+const TAPE_VIEWBOX_WIDTH: f64 = 74.0;
+
+/// 테이프 다각형(창 기준 물리 픽셀). 테이프 가운데가 (창 가로 가운데, 노트 위 끝)에 오고
+/// `angle_deg`만큼 시계 방향으로 돈다(CSS rotate와 같은 방향).
+pub fn tape_polygon(window_width: i32, scale: f64, angle_deg: f64) -> Vec<(i32, i32)> {
+    let (cx, cy) = (window_width as f64 / 2.0, TAPE_MARGIN * scale);
+    let (sin, cos) = angle_deg.to_radians().sin_cos();
+    let sx = TAPE_SIZE.0 / TAPE_VIEWBOX_WIDTH;
+    TAPE_OUTLINE
+        .iter()
+        .map(|&(px, py)| {
+            let x = (px * sx - TAPE_SIZE.0 / 2.0) * scale;
+            let y = (py - TAPE_SIZE.1 / 2.0) * scale;
+            ((cx + x * cos - y * sin).round() as i32, (cy + x * sin + y * cos).round() as i32)
+        })
+        .collect()
+}
+
+/// 크기 조절로 잡은 변. 모서리는 두 변을 함께 잡는다.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Edges {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
+}
+
+impl Edges {
+    /// "n" "s" "e" "w" "ne" "nw" "se" "sw" (CSS 커서 이름과 같은 방위)
+    pub fn parse(s: &str) -> Option<Edges> {
+        let e = Edges {
+            top: s.contains('n'),
+            bottom: s.contains('s'),
+            right: s.contains('e'),
+            left: s.contains('w'),
+        };
+        let valid = !s.is_empty()
+            && s.len() <= 2
+            && s.chars().all(|c| "nsew".contains(c))
+            && !(e.top && e.bottom)
+            && !(e.left && e.right);
+        valid.then_some(e)
+    }
+}
 
 /// 노트 창을 처음 보일 때 두는 화면 밖 위치(물리 픽셀). 바탕화면에 붙일 때 제자리로 옮긴다.
 /// Windows 창 좌표는 16비트 범위(±32767) 안이어야 해서 논리 픽셀로 주면 배율에 따라 넘친다
 /// (125%에서 -32000 → -40000, 위치가 무시되고 (128, 128)에 나타났다).
 const OFFSCREEN: i32 = -32000;
 
-/// 크기 조절: 시작 크기에 커서가 움직인 만큼 더하고, 최소 크기 아래로는 줄이지 않는다.
-fn resized(start: (i32, i32), cursor0: (i32, i32), cursor: (i32, i32), min: (i32, i32)) -> (i32, i32) {
-    (
-        (start.0 + cursor.0 - cursor0.0).max(min.0),
-        (start.1 + cursor.1 - cursor0.1).max(min.1),
-    )
+/// 크기 조절: 잡은 변을 커서가 움직인 만큼 옮기고, 최소 크기 아래로는 줄이지 않는다.
+/// 반대쪽 변은 그대로 둔다(왼쪽·위쪽 변을 잡으면 창 위치가 함께 바뀐다).
+fn resized(start: RECT, cursor0: (i32, i32), cursor: (i32, i32), min: (i32, i32), edges: Edges) -> RECT {
+    let (dx, dy) = (cursor.0 - cursor0.0, cursor.1 - cursor0.1);
+    let mut r = start;
+    if edges.right {
+        r.right = (start.right + dx).max(start.left + min.0);
+    }
+    if edges.left {
+        r.left = (start.left + dx).min(start.right - min.0);
+    }
+    if edges.bottom {
+        r.bottom = (start.bottom + dy).max(start.top + min.1);
+    }
+    if edges.top {
+        r.top = (start.top + dy).min(start.bottom - min.1);
+    }
+    r
 }
 
 /// 주 모니터 영역이 바뀐 뒤 이만큼 그대로 유지돼야 새 영역 기준으로 노트를 다시 놓는다.
@@ -90,9 +167,6 @@ fn decide_layout(applied: Layout, live: Layout, primary_stable_for: Duration) ->
     }
     LayoutAction::Wait
 }
-
-/// 노트 모서리 반지름(논리 픽셀). styles.css의 .note border-radius와 맞춘다.
-pub const CORNER_RADIUS: f64 = 12.0;
 
 fn physical(app_scale: f64, logical: f64) -> i32 {
     (logical * app_scale).round() as i32
@@ -151,7 +225,10 @@ impl NoteWindows {
             .transparent(true)
             .skip_taskbar(true)
             .shadow(false)
-            .min_inner_size(160.0, COLLAPSED_HEIGHT)
+            // 크기 조절은 노트 가장자리 손잡이(main.ts → resize_*)로만 한다. 켜 두면 테두리 없는 창에도
+            // OS 크기 조절 테두리가 생겨, 최소 크기(120×120)를 무시하고 테이프 여백에서도 크기가 바뀐다.
+            .resizable(false)
+            .min_inner_size(MIN_SIZE.0, COLLAPSED_HEIGHT)
             .visible(false)
             .build();
         let win = match built {
@@ -177,14 +254,17 @@ impl NoteWindows {
             .insert(note.id.clone(), Entry { label, hwnd: desktop_layer::raw(hwnd) });
 
         // 접힌 노트는 헤더 높이로 연다. note.height는 펼쳤을 때 높이로 남겨 둔다.
+        // 최소 크기보다 작게 저장된 노트(옛 최소 크기 160×100 등)는 최소 크기로 연다.
+        let scale = win.scale_factor().unwrap_or(1.0);
+        let width = note.width.max(physical(scale, MIN_SIZE.0));
         let height = if note.collapsed {
-            physical(win.scale_factor().unwrap_or(1.0), COLLAPSED_HEIGHT)
+            physical(scale, COLLAPSED_HEIGHT)
         } else {
-            note.height
+            note.height.max(physical(scale, MIN_SIZE.1))
         };
         let primary = desktop_layer::primary_rect().unwrap_or_default();
         let rect = desktop_layer::fit_to_monitors(desktop_layer::anchored_rect(
-            primary, note.right, note.top, note.width, height,
+            primary, note.right, note.top, width, height,
         ));
         let attached = match desktop_layer::find_host() {
             Some(host) => match desktop_layer::attach(hwnd, host, Mode::from_env(), rect) {
@@ -227,30 +307,29 @@ impl NoteWindows {
         self.sync_rect(store, id);
     }
 
-    /// 크기 조절 시작: 지금 창 크기와 커서 위치를 기억한다.
+    /// 크기 조절 시작: 지금 창 영역과 커서 위치, 잡은 변을 기억한다.
     ///
     /// OS 크기 조절 루프(`startResizeDragging`)는 바탕화면에 붙은 자식 창에서
     /// 끄는 동안 노트가 바뀌지 않고 놓은 뒤에야 바뀌었다. 이동과 같은 방식으로 직접 구현한다.
-    pub fn resize_begin(&self, id: &str) {
+    pub fn resize_begin(&self, id: &str, edges: Edges) {
         let Some(h) = self.hwnd_of(id) else { return };
         let (Some(r), Some(cursor)) =
             (desktop_layer::screen_rect(desktop_layer::hwnd_from_raw(h)), desktop_layer::cursor_pos())
         else {
             return;
         };
-        let size = (r.right - r.left, r.bottom - r.top);
-        self.resize_origin.lock().unwrap().insert(id.to_string(), (size, cursor));
+        self.resize_origin.lock().unwrap().insert(id.to_string(), (r, cursor, edges));
     }
 
-    /// 크기 조절 중: 커서가 움직인 만큼 창을 늘이거나 줄이고, 둥근 모서리 영역도 바로 다시 맞춘다.
+    /// 크기 조절 중: 잡은 변을 커서가 움직인 만큼 옮기고, 창 모양(테이프 위치)도 바로 다시 맞춘다.
     pub fn resize_move(&self, app: &AppHandle, id: &str) {
         let origin = self.resize_origin.lock().unwrap().get(id).copied();
-        let (Some((size, cursor0)), Some(h)) = (origin, self.hwnd_of(id)) else { return };
+        let (Some((start, cursor0, edges)), Some(h)) = (origin, self.hwnd_of(id)) else { return };
         let Some(cursor) = desktop_layer::cursor_pos() else { return };
         let scale = self.scale_of(app, id);
         let min = (physical(scale, MIN_SIZE.0), physical(scale, MIN_SIZE.1));
-        let (w, hgt) = resized(size, cursor0, cursor, min);
-        desktop_layer::resize(desktop_layer::hwnd_from_raw(h), w, hgt);
+        let rect = resized(start, cursor0, cursor, min, edges);
+        desktop_layer::set_rect(desktop_layer::hwnd_from_raw(h), rect);
         self.apply_shape(app, id);
     }
 
@@ -365,19 +444,23 @@ impl NoteWindows {
                 .unwrap_or(1.0);
             physical(scale, COLLAPSED_HEIGHT)
         } else {
-            expanded
+            expanded.max(physical(self.scale_of(app, id), MIN_SIZE.1))
         };
         desktop_layer::resize(hwnd, r.right - r.left, height);
     }
 
-    /// 창 모양을 노트(둥근 사각형)에 맞춘다. 창 크기가 바뀔 때마다 부른다.
+    /// 창 모양을 노트 사각형 + 테이프에 맞춘다. 창 크기가 바뀔 때마다 부른다.
     pub fn apply_shape(&self, app: &AppHandle, id: &str) {
-        let (Some(h), Some(label)) = (self.hwnd_of(id), self.label_of(id)) else { return };
-        let scale = app
-            .get_webview_window(&label)
-            .and_then(|w| w.scale_factor().ok())
-            .unwrap_or(1.0);
-        desktop_layer::set_round_shape(desktop_layer::hwnd_from_raw(h), physical(scale, CORNER_RADIUS));
+        let Some(h) = self.hwnd_of(id) else { return };
+        let hwnd = desktop_layer::hwnd_from_raw(h);
+        let Some(r) = desktop_layer::screen_rect(hwnd) else { return };
+        let scale = self.scale_of(app, id);
+        let angle = app
+            .state::<Arc<Store>>()
+            .read(|d| d.note(id).map(|n| n.tape_angle))
+            .unwrap_or(0.0);
+        let tape = tape_polygon(r.right - r.left, scale, angle);
+        desktop_layer::set_note_shape(hwnd, physical(scale, TAPE_MARGIN), &tape);
     }
 
     fn label_of(&self, id: &str) -> Option<String> {
@@ -521,7 +604,7 @@ pub fn spawn_watchdog(app: AppHandle, store: Arc<Store>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{LayoutAction, PRIMARY_SETTLE, decide_layout, label_to_id, resized};
+    use super::{Edges, LayoutAction, PRIMARY_SETTLE, decide_layout, label_to_id, resized, tape_polygon};
     use crate::desktop_layer::Layout;
     use std::time::Duration;
     use windows::Win32::Foundation::RECT;
@@ -571,15 +654,67 @@ mod tests {
         );
     }
 
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+        RECT { left, top, right, bottom }
+    }
+
     #[test]
     fn resize_follows_cursor_delta() {
-        // 300×200에서 시작해 커서가 (+50, +30) 움직이면 350×230
-        assert_eq!(resized((300, 200), (100, 100), (150, 130), (240, 150)), (350, 230));
+        // 오른쪽 아래 모서리: 300×200에서 커서가 (+50, +30) 움직이면 350×230
+        let se = Edges::parse("se").unwrap();
+        assert_eq!(resized(rect(0, 0, 300, 200), (100, 100), (150, 130), (240, 150), se), rect(0, 0, 350, 230));
+    }
+
+    #[test]
+    fn resize_left_and_top_move_origin() {
+        // 왼쪽 위 모서리를 (-20, -10) 끌면 위치가 옮겨지고 오른쪽·아래 변은 그대로
+        let nw = Edges::parse("nw").unwrap();
+        assert_eq!(
+            resized(rect(100, 100, 400, 300), (0, 0), (-20, -10), (120, 138), nw),
+            rect(80, 90, 400, 300)
+        );
+        // 왼쪽 변만: 세로는 그대로
+        let w = Edges::parse("w").unwrap();
+        assert_eq!(resized(rect(100, 100, 400, 300), (0, 0), (30, 50), (120, 138), w), rect(130, 100, 400, 300));
     }
 
     #[test]
     fn resize_stops_at_min_size() {
-        assert_eq!(resized((300, 200), (100, 100), (-500, -500), (240, 150)), (240, 150));
+        let se = Edges::parse("se").unwrap();
+        assert_eq!(resized(rect(0, 0, 300, 200), (100, 100), (-500, -500), (240, 150), se), rect(0, 0, 240, 150));
+        // 왼쪽 위로 줄일 때는 오른쪽·아래 변을 기준으로 멈춘다
+        let nw = Edges::parse("nw").unwrap();
+        assert_eq!(resized(rect(0, 0, 300, 200), (0, 0), (500, 500), (240, 150), nw), rect(60, 50, 300, 200));
+    }
+
+    #[test]
+    fn parses_edges() {
+        assert_eq!(Edges::parse("e"), Some(Edges { right: true, ..Default::default() }));
+        assert_eq!(Edges::parse("sw"), Some(Edges { bottom: true, left: true, ..Default::default() }));
+        assert_eq!(Edges::parse(""), None);
+        assert_eq!(Edges::parse("ns"), None);
+        assert_eq!(Edges::parse("x"), None);
+    }
+
+    #[test]
+    fn tape_is_centered_on_note_top_edge() {
+        // 각도 0, 배율 1, 창 폭 240: 테이프는 x 84~156, y 6~30 (노트 위 끝 y=18이 테이프 세로 가운데)
+        let p = tape_polygon(240, 1.0, 0.0);
+        let (xs, ys): (Vec<i32>, Vec<i32>) = p.iter().copied().unzip();
+        assert_eq!((*xs.iter().min().unwrap(), *xs.iter().max().unwrap()), (84, 156));
+        assert_eq!((*ys.iter().min().unwrap(), *ys.iter().max().unwrap()), (6, 30));
+    }
+
+    #[test]
+    fn tilted_tape_stays_inside_margin() {
+        // ±8도로 기울어도 창 위 끝(y=0) 밖으로 나가지 않는다. 여러 배율에서.
+        for angle in [-8.0, 8.0] {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                let w = (240.0 * scale) as i32;
+                let p = tape_polygon(w, scale, angle);
+                assert!(p.iter().all(|&(_, y)| y >= 0), "angle {angle} scale {scale}: {p:?}");
+            }
+        }
     }
 
     #[test]

@@ -15,8 +15,24 @@ use crate::log;
 
 const DEBOUNCE: Duration = Duration::from_millis(500);
 
-/// 노트 색상(파스텔 6색). 실제 색 값은 프론트 CSS(`:root[data-color=…]`)에 있다.
-pub const COLORS: [&str; 6] = ["yellow", "pink", "blue", "green", "purple", "gray"];
+/// 노트 테마: 8색 × 2형(채움형 `<색>`, 라인형 `<색>-line`). 팔레트에 놓이는 순서다.
+/// 실제 색 값은 프론트 CSS(`src/themes.css`)에 있다.
+pub const COLORS: [&str; 16] = [
+    "peach-line", "yellow-line", "green-line", "mint-line", "blue-line", "purple-line", "pink-line", "beige-line",
+    "peach", "yellow", "green", "mint", "blue", "purple", "pink", "beige",
+];
+/// 새 노트·첫 실행의 기본 테마
+pub const DEFAULT_COLOR: &str = "yellow";
+/// 테이프 각도 범위(도). 노트를 만들 때 이 안에서 무작위로 정하고 바꾸지 않는다.
+pub const TAPE_ANGLE_MAX: f64 = 8.0;
+
+/// -8.00 ~ +8.00도 사이의 무작위 각도(0.01도 단위).
+pub fn random_tape_angle() -> f64 {
+    let r = ulid::Ulid::generate().random();
+    let max = (TAPE_ANGLE_MAX * 100.0) as i64; // 0.01도 단위
+    // 정수로 고른 뒤 한 번만 나눠 0.01 단위 값으로 저장되게 한다(1.5500000000000007 같은 오차 없이).
+    ((r % (2 * max + 1) as u128) as i64 - max) as f64 / 100.0
+}
 pub const FILE_NAME: &str = "notes.json";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -44,6 +60,9 @@ pub struct Note {
     pub height: i32,
     #[serde(default)]
     pub collapsed: bool,
+    /// 테이프 각도(도, 시계 방향 +). 만들 때 정하고 바꾸지 않는다.
+    #[serde(default)]
+    pub tape_angle: f64,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     #[serde(default)]
@@ -59,7 +78,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { last_color: "yellow".into(), autostart: true }
+        Self { last_color: DEFAULT_COLOR.into(), autostart: true }
     }
 }
 
@@ -75,7 +94,7 @@ pub struct Data {
 
 impl Default for Data {
     fn default() -> Self {
-        Self { version: 2, settings: Settings::default(), notes: Vec::new() }
+        Self { version: 3, settings: Settings::default(), notes: Vec::new() }
     }
 }
 
@@ -93,6 +112,36 @@ impl Data {
             }
         }
         self.version = 2;
+        true
+    }
+
+    /// 버전 2 파일을 버전 3(테이프 디자인)으로 바꾼다. 바꿨으면 true.
+    /// - 창이 테이프가 노트 위로 튀어나온 만큼(`tape_margin`, 물리 픽셀) 위로 커졌으므로,
+    ///   노트가 화면에서 제자리에 보이도록 top을 그만큼 올리고 height를 늘린다.
+    /// - 옛 색 이름을 새 테마 이름으로 바꾼다(pink=살구 → peach, gray=오트밀 → beige).
+    ///   나머지 넷은 이름과 색이 그대로다. 모르는 값은 기본 테마로 돌린다.
+    /// - 테이프 각도를 정한다.
+    pub fn migrate_to_tape(&mut self, tape_margin: i32) -> bool {
+        // 버전 1은 먼저 버전 2(위치 기준 변경)를 거쳐야 한다.
+        if self.version != 2 {
+            return false;
+        }
+        let rename = |c: &str| -> String {
+            match c {
+                "pink" => "peach".into(),
+                "gray" => "beige".into(),
+                c if COLORS.contains(&c) => c.into(),
+                _ => DEFAULT_COLOR.into(),
+            }
+        };
+        for n in &mut self.notes {
+            n.top -= tape_margin;
+            n.height += tape_margin;
+            n.color = rename(&n.color);
+            n.tape_angle = random_tape_angle();
+        }
+        self.settings.last_color = rename(&self.settings.last_color);
+        self.version = 3;
         true
     }
 
@@ -421,6 +470,7 @@ mod tests {
             width: 300,
             height: 200,
             collapsed: false,
+            tape_angle: 0.0,
             created_at: now,
             updated_at: now,
             deleted_at: None,
@@ -458,7 +508,49 @@ mod tests {
         let text = serde_json::to_string(&d).unwrap();
         assert!(text.contains("\"right\":260") && text.contains("\"top\":100"));
         assert!(!text.contains("\"x\"") && !text.contains("\"y\""));
-        assert_eq!(Data::default().version, 2);
+        assert_eq!(Data::default().version, 3);
+    }
+
+    const V2_FILE: &str = r#"{
+      "version": 2,
+      "settings": { "lastColor": "gray", "autostart": true },
+      "notes": [
+        { "id": "a", "content": "", "color": "pink", "right": 10, "top": 100, "width": 300, "height": 240,
+          "createdAt": "2026-11-07T03:32:06Z", "updatedAt": "2026-11-07T03:32:06Z" },
+        { "id": "b", "content": "", "color": "blue", "right": 10, "top": 100, "width": 300, "height": 240,
+          "createdAt": "2026-11-07T03:32:06Z", "updatedAt": "2026-11-07T03:32:06Z" },
+        { "id": "c", "content": "", "color": "weird", "right": 10, "top": 100, "width": 300, "height": 240,
+          "createdAt": "2026-11-07T03:32:06Z", "updatedAt": "2026-11-07T03:32:06Z" }
+      ]
+    }"#;
+
+    #[test]
+    fn v2_migrates_to_tape_design() {
+        let mut d: Data = serde_json::from_str(V2_FILE).unwrap();
+        assert!(d.migrate_to_tape(23));
+        assert_eq!(d.version, 3);
+        let a = d.note("a").unwrap();
+        // 창이 테이프만큼 위로 커져도 노트 본체는 제자리
+        assert_eq!((a.top, a.height, a.width, a.right), (77, 263, 300, 10));
+        assert_eq!(a.color, "peach");
+        assert_eq!(d.note("b").unwrap().color, "blue");
+        assert_eq!(d.note("c").unwrap().color, DEFAULT_COLOR);
+        assert_eq!(d.settings.last_color, "beige");
+        for n in &d.notes {
+            assert!(n.tape_angle.abs() <= TAPE_ANGLE_MAX);
+        }
+        // 한 번만 바꾼다
+        assert!(!d.migrate_to_tape(23));
+        assert_eq!(d.note("a").unwrap().top, 77);
+    }
+
+    #[test]
+    fn tape_angles_stay_in_range() {
+        for _ in 0..2000 {
+            let a = random_tape_angle();
+            assert!((-TAPE_ANGLE_MAX..=TAPE_ANGLE_MAX).contains(&a), "{a}");
+            assert_eq!(a, (a * 100.0).round() / 100.0, "0.01도 단위: {a}");
+        }
     }
 
     fn temp_dir(name: &str) -> PathBuf {

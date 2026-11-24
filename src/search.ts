@@ -32,7 +32,7 @@ function render(query: string) {
       li.dataset.index = String(i);
       li.classList.toggle("selected", i === selected);
       const dot = document.createElement("span");
-      dot.className = "dot";
+      dot.className = "dot theme-dot";
       dot.dataset.color = h.color;
       const text = document.createElement("div");
       text.className = "text";

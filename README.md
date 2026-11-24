@@ -25,10 +25,10 @@ That's it. That's the pitch. 🐣
 
 Okay, fine, a little more detail:
 
-- Every note wears a tiny illustrated pin, like it's tacked to a corkboard.
-- The paper has a faint grain, so your notes look like paper and not like gray boxes.
-- Six soft pastels with cozy names: butter, apricot, dusty blue, sage, lavender, and oatmeal.
-- Rounded corners and the Pretendard typeface keep everything soft and tidy.
+- Every note is held up by a strip of masking tape, each one tilted a little differently, as if stuck on by hand.
+- Eight soft pastels with cozy names: apricot, butter, sage, mint, dusty blue, lavender, rose, and oatmeal.
+- Each color comes in two styles: **filled** (colored paper, gingham tape) and **line** (white paper with a colored border, plain tape).
+- Flat paper with no clutter and the Pretendard typeface keep everything tidy.
 
 Cute, but not flimsy: it saves as you type, keeps deleted notes for 30 days, and backs up every day.
 
@@ -36,7 +36,7 @@ Cute, but not flimsy: it saves as you type, keeps deleted notes for 30 days, and
 
 - **Pinned to the desktop**: notes live on the desktop layer, so they stay visible in Show desktop.
 - **Notes and to-dos together**: start a line with `[ ] ` for a checkbox; Markdown formatting applies as you type.
-- **Six colors**: new notes open in the color you picked last.
+- **16 themes**: 8 colors × filled or line. New notes open in the theme you picked last.
 - **Multi-monitor friendly**: positions are measured from the primary monitor's top-right corner,
   so notes stay in place when you plug in or unplug another monitor or change the resolution.
 - **Trash and daily backups**: deleted notes can be restored for 30 days, and a backup is saved once a day.
@@ -64,15 +64,15 @@ The app's interface is in Korean; tray menu labels are shown below with their En
 
 | To | Do this |
 |---|---|
-| Create a note | Left-click the tray icon, or ＋ in a note's header |
+| Create a note | Left-click the tray icon, or ＋ in a note's top bar (icons appear when you hover the top bar) |
 | Make a to-do line | Type `[ ] ` at the start of a line, or press Ctrl+L |
 | Check off a to-do | Click its checkbox, or press Ctrl+Enter |
 | Format text | `# Heading`, `**bold**`, `*italic*`, `- list` (applied as you type) |
 | Open a link | Ctrl+click |
-| Move / resize | Drag the header / drag the bottom-right corner (minimum 160×100) |
-| Fold / unfold | Double-click the header |
-| Change color | ● in the header → pick one of six (new notes inherit the last color) |
-| Delete | × in the header (notes with content go to the trash; empty notes are removed) |
+| Move / resize | Drag the top bar or the tape / drag any edge or corner (minimum 120×120) |
+| Fold / unfold | Double-click the top bar or the tape |
+| Change theme | ● in the top bar → pick one of 16 themes (new notes inherit the last theme) |
+| Delete | × in the top bar (notes with content go to the trash; empty notes are removed) |
 | Restore | Right-click the tray › 최근 삭제 (Recently deleted, kept for 30 days) |
 | Search | Right-click the tray › 검색… (Search), or run `sticky-note.exe --search` |
 | Turn off autostart / quit | Right-click the tray › Windows 시작 시 실행 (Run at startup) / 종료 (Quit) |
@@ -87,9 +87,10 @@ Everything is stored in `%APPDATA%\com.sticky.note\`.
 | `notes.backup-YYYYMMDD.json` | Daily backup. The 7 most recent are kept. |
 | `sticky-note.log` | Runtime log |
 
-Note positions are stored as the distance from the primary monitor's top-right corner (`right`, `top`; file format version 2).
-Older files and backups that use screen coordinates (`x`, `y`; version 1) are converted automatically the first time they're loaded.
-Versions before this change can't read a version 2 file.
+Note positions are stored as the distance from the primary monitor's top-right corner (`right`, `top`; file format version 3).
+Position and size refer to the whole window, including the margin where the tape sticks out above the note.
+Older files and backups (versions 1 and 2) are converted automatically the first time they're loaded, and notes keep their place and color.
+Versions before this change can't read a version 3 file.
 
 ## Known limitations
 
@@ -117,6 +118,7 @@ npm run tauri build -- --no-bundle     # executable only: src-tauri\target\relea
 
 - Test data folder: set the `STICKY_DATA_DIR` environment variable. When it's set, the autostart task is left untouched.
 - The icon source is `app-icon.svg`. After editing it, regenerate with `npx tauri icon app-icon.svg` (the android and ios folders can be deleted).
+- Full spec (Korean): [`docs/spec/02-SPEC.md`](docs/spec/02-SPEC.md); color, type and spacing rules: [`docs/spec/design-system.md`](docs/spec/design-system.md)
 - Design notes and decision log (Korean): [`docs/PLAN.md`](docs/PLAN.md)
 - The demo GIF (`docs/demo.gif`) is recorded from a stage page in `demo/` that runs the real note UI with English dummy data.
   The Tauri backend is mocked, so no personal notes end up in the recording.

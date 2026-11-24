@@ -1,29 +1,20 @@
 @import "pretendard/dist/web/variable/pretendardvariable.css";
+@import "./themes.css";
 
+/* 수치는 상세 설계서(detailed_doc_stickynote.pdf) 기준. 디자인 원칙은 docs/spec/design-system.md */
 :root {
-  /* 팔레트는 바탕화면(크림 #fff4e6, 크라프트 보드 #c69c71, 버터색 고양이 #e5c892, 갈색 선 #76684b)에 맞췄다 */
-  --paper: #fbe8ad;
-  --bar: #f3d483;
-  --accent: #d6a94b;
-  --pin: #d9765a;
-  --ink: #4e4030;
-  --muted: rgba(78, 64, 48, 0.45);
-  --shadow: rgba(92, 62, 30, 0.2);
-  /* 종이 결: 아주 옅은 노이즈 */
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.08 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* 창 맨 위 ~ 노트 위 끝. 테이프가 튀어나오는 자리. note_windows.rs TAPE_MARGIN과 맞춘다 */
+  --tape-margin: 18px;
+  --bar-height: 28px;
+  --ink: #222222; /* 글자 */
+  --icon: #4e4030; /* 아이콘 */
+  --white: #fafafa; /* 흰색(레이어 바탕) */
+  --muted: rgba(34, 34, 34, 0.4);
+  --overlay: rgba(78, 64, 48, 0.12); /* 아이콘 호버 배경 */
   font-family: "Pretendard Variable", "Malgun Gothic", sans-serif;
   font-size: 14px;
   color: var(--ink);
 }
-
-/* 노트 색상: paper=본문, bar=헤더, accent=색 점·테두리, pin=핀(노트 색과 대비되게)
-   저장 키는 그대로 두고(기존 노트 호환) 색만 바꿨다: yellow=버터, pink=살구, blue=더스티 블루,
-   green=세이지, purple=라벤더, gray=오트밀 */
-:root[data-color="pink"] { --paper: #f8d5c2; --bar: #f0b99e; --accent: #d48a68; --pin: #6f93b0; }
-:root[data-color="blue"] { --paper: #d3e2e8; --bar: #b5cfda; --accent: #7fa5b7; --pin: #e0ad48; }
-:root[data-color="green"] { --paper: #dde6c8; --bar: #c6d5a6; --accent: #94ab6b; --pin: #d9765a; }
-:root[data-color="purple"] { --paper: #e6dbeb; --bar: #d2c1dc; --accent: #a68cbd; --pin: #e0ad48; }
-:root[data-color="gray"] { --paper: #f7eddf; --bar: #ebdbc2; --accent: #c2a680; --pin: #8fae6a; }
 
 html,
 body {
@@ -33,77 +24,182 @@ body {
   overflow: hidden;
 }
 
+/* 노트 사각형. 창은 위쪽 --tape-margin만큼 더 크고, 그 여백은 창 모양에서 잘려 테이프만 남는다.
+   z-index를 주지 않는다: 쌓임 맥락을 만들면 아이콘을 테이프 위로 올릴 수 없다. */
 .note {
-  position: relative;
-  box-sizing: border-box;
-  height: 100%;
+  position: absolute;
+  inset: var(--tape-margin) 0 0 0;
   display: flex;
   flex-direction: column;
-  background: var(--grain), linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 45%), var(--paper);
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  /* 창 밖으로 그림자를 그리지 않는다: 창 모양을 노트 모양으로 잘라 두었기 때문(note_windows.rs apply_shape).
-     대신 아래쪽 안쪽에 진한 띠를 둬서 종이가 살짝 떠 있는 느낌을 낸다. */
-  box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--accent) 22%, transparent);
-  overflow: hidden;
+  background: var(--bg);
+  /* 라인형 테두리 2px. 레이아웃을 밀지 않도록 안쪽 그림자로 그린다 */
+  box-shadow: inset 0 0 0 2px var(--frame);
 }
 
-/* ── 헤더 ─────────────────────────────── */
+/* ── 테이프 ─────────────────────────────── */
+.tape {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--tape-margin) - 12px);
+  left: calc(50% - 36px);
+  width: 72px;
+  height: 24px;
+  transform: rotate(var(--tape-angle, 0deg));
+  cursor: grab;
+  user-select: none;
+}
+
+.tape svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* 가장자리를 조금 넘쳐 칠한다: 창 영역(픽셀 단위로 잘림) 안쪽이 빈 픽셀 없이 덮이도록 */
+.tape-base {
+  fill: var(--tape-base);
+  stroke: var(--tape-base);
+  stroke-width: 1.5;
+}
+
+.tape-stripes rect {
+  fill: var(--tape-stripe);
+  fill-opacity: 0.4;
+}
+
+/* ── 상단 바 ─────────────────────────────── */
 .bar {
   position: relative;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 24px;
-  padding: 0 4px;
-  background: var(--grain), var(--bar);
+  height: var(--bar-height);
   cursor: grab;
   user-select: none;
 }
 
-.bar .spacer {
-  flex: 1;
+html.dragging,
+html.dragging * {
+  cursor: grabbing !important;
 }
 
-.bar button {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  width: 22px;
-  height: 20px;
-  border-radius: 6px;
-  cursor: pointer;
+/* 아이콘 3개: 12px 아이콘, 20px 클릭 영역(맞닿아 아이콘 간격 8px),
+   오른쪽 위에서 위·아래·오른쪽 8px. 테이프와 겹치면 아이콘이 위에 온다(z-index 3 > 테이프 2). */
+.actions {
+  position: absolute;
+  z-index: 3;
+  top: 4px;
+  right: 4px;
+  display: flex;
   opacity: 0;
   transition: opacity 0.12s;
 }
 
-.note:hover .bar button {
-  opacity: 0.75;
+.bar:hover .actions,
+.tape:hover ~ .note .actions,
+html.palette-open .actions {
+  opacity: 1;
 }
 
-.bar button:hover {
-  opacity: 1 !important;
-  background: rgba(0, 0, 0, 0.08);
+.actions button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.actions button:hover,
+html.palette-open #color-btn {
+  background: var(--overlay);
+}
+
+.actions svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  fill: var(--icon);
+}
+
+/* ── 색상 선택 레이어 ─────────────────────── */
+/* 한 줄 최대 8개(좁은 노트에서는 덜), 상하좌우 여백·간격 모두 4px. 너비는 main.ts가 정한다. */
+.palette {
+  position: absolute;
+  z-index: 4;
+  top: 26px;
+  right: 4px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: var(--white);
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(78, 64, 48, 0.22);
+}
+
+.palette[hidden] {
+  display: none;
+}
+
+.swatch {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.swatch:hover .theme-dot {
+  transform: scale(1.18);
+}
+
+/* 지금 테마 */
+.swatch.current {
+  outline: 1px solid var(--icon);
+  outline-offset: 1px;
 }
 
 /* ── 본문 ─────────────────────────────── */
+/* 상단 바 아래 영역. 글 영역 여백은 위·왼·오른 16px, 아래 8px.
+   오른쪽 16px = 안쪽 여백 8px + 스크롤바 자리 8px(늘 비워 둬 글이 넘칠 때 줄바꿈이 바뀌지 않게). */
 .body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 12px 12px 12px;
+  padding: 16px 8px 8px 16px;
+  scrollbar-gutter: stable;
   cursor: text;
 }
 
+/* 라인형: 스크롤바가 테두리를 덮지 않게 테두리 안쪽으로 들이고, 그만큼 여백을 줄여 글 위치는 같게 */
+:root[data-color$="-line"] .body {
+  margin: 0 2px 2px 0;
+  padding-right: 6px;
+  padding-bottom: 6px;
+}
+
 .body::-webkit-scrollbar {
-  width: 6px;
+  width: 8px;
+}
+.body::-webkit-scrollbar-track {
+  background: transparent;
 }
 .body::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
-  border-radius: 3px;
+  background: rgba(78, 64, 48, 0.22);
+  border-radius: 4px;
+}
+.body::-webkit-scrollbar-thumb:hover {
+  background: rgba(78, 64, 48, 0.36);
 }
 
 .ProseMirror {
@@ -172,7 +268,7 @@ body {
   width: 14px;
   height: 14px;
   cursor: pointer;
-  accent-color: #8a6a3e;
+  accent-color: var(--icon);
 }
 
 .ProseMirror ul[data-type="taskList"] > li > div {
@@ -184,18 +280,6 @@ body {
 .ProseMirror ul[data-type="taskList"] > li[data-checked="true"] > div {
   text-decoration: line-through;
   opacity: 0.5;
-}
-
-/* ── 크기 조절 손잡이 ─────────────────────── */
-.grip {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 14px;
-  height: 14px;
-  cursor: nwse-resize;
-  border-bottom-right-radius: 10px;
-  background: linear-gradient(135deg, transparent 55%, rgba(0, 0, 0, 0.12) 55%);
 }
 
 /* 할 일 줄 사이 간격 */
@@ -214,87 +298,42 @@ body {
   margin-top: 0.55em;
 }
 
-/* ── 색상 선택 ─────────────────────────── */
-/* 헤더 아이콘 3개(색 점·＋·×)는 모두 12px 상자에 맞춘다 */
-.bar button svg {
-  display: block;
-  width: 12px;
-  height: 12px;
-}
-
-.bar .dot {
-  display: block;
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--paper);
-  border: 2px solid color-mix(in srgb, var(--accent) 85%, black);
-}
-
-.palette {
+/* ── 크기 조절 ─────────────────────────── */
+/* 네 변(4px)과 네 모서리(8px). 본문 위, 테이프·아이콘 아래. */
+.rz {
   position: absolute;
-  top: 28px;
-  right: 6px;
-  z-index: 10;
-  display: flex;
-  gap: 6px;
-  padding: 6px 8px;
-  background: #fffdf6;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  z-index: 1;
 }
-
-.palette[hidden] {
-  display: none;
-}
-
-.swatch {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  cursor: pointer;
-}
-
-.swatch:hover {
-  transform: scale(1.12);
-}
-
-/* 현재 색: 진한 테두리 */
-.swatch.current {
-  outline: 2px solid var(--ink);
-  outline-offset: 1px;
-}
-
-.swatch[data-color="yellow"] { background: #fbe8ad; border-color: #d6a94b; }
-.swatch[data-color="pink"] { background: #f8d5c2; border-color: #d48a68; }
-.swatch[data-color="blue"] { background: #d3e2e8; border-color: #7fa5b7; }
-.swatch[data-color="green"] { background: #dde6c8; border-color: #94ab6b; }
-.swatch[data-color="purple"] { background: #e6dbeb; border-color: #a68cbd; }
-.swatch[data-color="gray"] { background: #f7eddf; border-color: #c2a680; }
+.rz[data-edge="n"] { top: 0; left: 8px; right: 8px; height: 4px; cursor: ns-resize; }
+.rz[data-edge="s"] { bottom: 0; left: 8px; right: 8px; height: 4px; cursor: ns-resize; }
+.rz[data-edge="e"] { right: 0; top: 8px; bottom: 8px; width: 4px; cursor: ew-resize; }
+.rz[data-edge="w"] { left: 0; top: 8px; bottom: 8px; width: 4px; cursor: ew-resize; }
+.rz[data-edge="ne"] { top: 0; right: 0; width: 8px; height: 8px; cursor: nesw-resize; }
+.rz[data-edge="sw"] { bottom: 0; left: 0; width: 8px; height: 8px; cursor: nesw-resize; }
+.rz[data-edge="nw"] { top: 0; left: 0; width: 8px; height: 8px; cursor: nwse-resize; }
+.rz[data-edge="se"] { bottom: 0; right: 0; width: 8px; height: 8px; cursor: nwse-resize; }
 
 /* ── 접기 ─────────────────────────────── */
+/* 상단 바를 더블클릭하면 바만 남고, 첫 줄이 제목처럼 보인다. */
 .bar .title {
   display: none;
   min-width: 0;
+  padding-left: 8px;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-left: 4px;
 }
 
 .collapsed .bar .title {
   display: block;
-  /* 가운데 핀과 겹치지 않게 왼쪽 절반 안에서만 */
-  max-width: calc(50% - 18px);
+  /* 가운데 테이프와 겹치지 않게 왼쪽 절반 안에서만 */
+  max-width: calc(50% - 36px - 12px);
 }
 
 .collapsed .body,
-.collapsed .grip,
+.collapsed .rz,
 .collapsed #color-btn {
   display: none;
 }
@@ -306,25 +345,6 @@ body {
 
 @keyframes flash {
   50% {
-    box-shadow: inset 0 0 0 3px var(--accent);
+    box-shadow: inset 0 0 0 3px var(--dark);
   }
 }
-
-/* ── 핀: 헤더 가운데에 꽂힌 압정 (일러스트 스타일, 그림은 index.html의 SVG) ── */
-.pin {
-  position: absolute;
-  left: 50%;
-  top: 1px;
-  width: 22px;
-  height: 22px;
-  transform: translateX(-50%);
-  overflow: visible;
-  pointer-events: none; /* 헤더 드래그·더블클릭을 가로채지 않게 */
-}
-
-.pin .pin-shadow { fill: rgba(92, 62, 30, 0.22); }
-/* 외곽선 없이 면과 색만으로: 오른쪽 아래가 조금 진한 테두리(rim) 위에 머리(head)를 왼쪽 위로 살짝 비켜 얹어 입체감을 낸다 */
-.pin .pin-rim { fill: color-mix(in srgb, var(--pin) 78%, #3b2a18); }
-.pin .pin-head { fill: var(--pin); }
-.pin .pin-cap { fill: color-mix(in srgb, var(--pin) 55%, white); }
-.pin .pin-shine { fill: none; stroke: #fff; stroke-width: 1.4; stroke-linecap: round; opacity: 0.9; }

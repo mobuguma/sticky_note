@@ -1,8 +1,12 @@
 @import "pretendard/dist/web/variable/pretendardvariable.css";
+@import "./themes.css";
 
 :root {
-  --ink: #4e4030;
-  --muted: rgba(78, 64, 48, 0.55);
+  /* 색·모서리는 노트와 같은 원칙(docs/spec/design-system.md) */
+  --ink: #222222;
+  --icon: #4e4030;
+  --muted: rgba(34, 34, 34, 0.5);
+  --line: rgba(78, 64, 48, 0.18);
   font-family: "Pretendard Variable", "Malgun Gothic", sans-serif;
   font-size: 14px;
   color: var(--ink);
@@ -21,9 +25,9 @@ body {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #fffdf6;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  border-radius: 10px;
+  background: #fafafa;
+  border: 1px solid var(--line);
+  border-radius: 4px;
   overflow: hidden;
 }
 
@@ -31,18 +35,18 @@ body {
   flex: none;
   margin: 10px;
   padding: 8px 10px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
   font: inherit;
   font-size: 15px;
   color: inherit;
-  background: #fff;
+  background: #faf7f2;
   outline: none;
 }
 
 #q:focus {
-  border-color: #c9a92b;
-  box-shadow: 0 0 0 2px rgba(226, 194, 58, 0.25);
+  border-color: var(--icon);
+  box-shadow: 0 0 0 2px rgba(78, 64, 48, 0.12);
 }
 
 #results {
@@ -58,33 +62,22 @@ body {
   align-items: flex-start;
   gap: 10px;
   padding: 7px 8px;
-  border-radius: 6px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
 #results li:hover {
-  background: rgba(0, 0, 0, 0.04);
+  background: rgba(78, 64, 48, 0.06);
 }
 
 #results li.selected {
-  background: rgba(226, 194, 58, 0.22);
+  background: rgba(78, 64, 48, 0.12);
 }
 
 .dot {
   flex: none;
-  width: 12px;
-  height: 12px;
-  margin-top: 4px;
-  border-radius: 50%;
-  border: 2px solid transparent;
+  margin-top: 5px;
 }
-
-.dot[data-color="yellow"] { background: #fbe8ad; border-color: #d6a94b; }
-.dot[data-color="pink"] { background: #f8d5c2; border-color: #d48a68; }
-.dot[data-color="blue"] { background: #d3e2e8; border-color: #7fa5b7; }
-.dot[data-color="green"] { background: #dde6c8; border-color: #94ab6b; }
-.dot[data-color="purple"] { background: #e6dbeb; border-color: #a68cbd; }
-.dot[data-color="gray"] { background: #f7eddf; border-color: #c2a680; }
 
 .text {
   min-width: 0;
@@ -108,7 +101,7 @@ body {
 }
 
 mark {
-  background: rgba(226, 194, 58, 0.45);
+  background: #fbe8ad;
   color: inherit;
   border-radius: 2px;
 }
@@ -125,5 +118,5 @@ footer {
   padding: 6px 12px;
   font-size: 11px;
   color: var(--muted);
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  border-top: 1px solid rgba(78, 64, 48, 0.1);
 }

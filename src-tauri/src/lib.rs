@@ -28,8 +28,8 @@ pub(crate) fn log(msg: impl AsRef<str>) {
     }
 }
 
-/// 기본 노트 크기(논리 픽셀)
-const DEFAULT_SIZE: (f64, f64) = (280.0, 240.0);
+/// 기본 노트 크기(테이프 제외, 논리 픽셀). 상세 설계서 시안의 240×240.
+const DEFAULT_NOTE: (f64, f64) = (240.0, 240.0);
 /// 새 노트를 기존 노트 옆에 만들 때 어긋나는 거리(논리 픽셀)
 const CASCADE: f64 = 32.0;
 
@@ -45,7 +45,11 @@ fn scale_factor(app: &AppHandle) -> f64 {
 
 fn new_note_record(app: &AppHandle, store: &Store, near: Option<&str>, content: &str) -> Note {
     let scale = scale_factor(app);
-    let (dw, dh) = ((DEFAULT_SIZE.0 * scale) as i32, (DEFAULT_SIZE.1 * scale) as i32);
+    // 저장하는 크기는 창 기준이라 테이프 여백을 더한다(note_windows::TAPE_MARGIN 참고).
+    let (dw, dh) = (
+        (DEFAULT_NOTE.0 * scale) as i32,
+        ((DEFAULT_NOTE.1 + note_windows::TAPE_MARGIN) * scale) as i32,
+    );
     let offset = (CASCADE * scale) as i32;
     // 위치는 주 모니터 오른쪽 위 모서리에서 잰 거리다(store::Note 참고).
     let primary_width = desktop_layer::primary_rect().map(|r| r.right - r.left).unwrap_or(0);
@@ -76,6 +80,7 @@ fn new_note_record(app: &AppHandle, store: &Store, near: Option<&str>, content: 
         width,
         height,
         collapsed: false,
+        tape_angle: store::random_tape_angle(),
         created_at: now,
         updated_at: now,
         deleted_at: None,
@@ -448,9 +453,12 @@ fn drag_end(windows: State<NoteWindows>, store: State<Arc<Store>>, id: String) {
     windows.drag_end(&store, &id);
 }
 
+/// 크기 조절 시작. `edge`는 잡은 변·모서리: "n" "s" "e" "w" "ne" "nw" "se" "sw".
 #[tauri::command]
-fn resize_begin(windows: State<NoteWindows>, id: String) {
-    windows.resize_begin(&id);
+fn resize_begin(windows: State<NoteWindows>, id: String, edge: String) {
+    if let Some(edges) = note_windows::Edges::parse(&edge) {
+        windows.resize_begin(&id, edges);
+    }
 }
 
 #[tauri::command]
@@ -543,6 +551,11 @@ pub fn run() {
                 if store.update(|d| d.migrate_to_top_right(p.right, p.top)) {
                     log("store: positions now anchored to primary monitor top-right (v2)");
                 }
+            }
+            // 테이프 디자인(v3): 창이 테이프 여백만큼 위로 커진다. 배율은 주 모니터 기준.
+            let tape_margin = (note_windows::TAPE_MARGIN * scale_factor(app.handle())).round() as i32;
+            if store.update(|d| d.migrate_to_tape(tape_margin)) {
+                log("store: migrated to tape design (v3)");
             }
             store.spawn_saver();
             spawn_daily_backup(store.clone());

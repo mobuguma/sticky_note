@@ -120,16 +120,16 @@ async def scenario(d: Director):
     await d.wait(900)
 
     # 4. 색
-    await d.caption("Six colors to pick from")
+    await d.caption("16 themes: 8 colors, filled or line")
     await d.move_to(d.note(new_id).locator("#bar"), fx=0.4, ms=400)
     await d.click(d.note(new_id).locator("#color-btn"), ms=350)
     await d.wait(500)
-    await d.click(d.note(new_id).locator('.swatch[data-color="purple"]'), ms=450)
+    await d.click(d.note(new_id).locator('.swatch[data-color="purple-line"]'), ms=450)
     await d.wait(400)
     await d.wait(700)
 
     # 5. 옮기기 · 접기
-    await d.caption("Drag to move · double-click the header to fold")
+    await d.caption("Drag the top bar or tape to move · double-click to fold")
     bar = d.note(new_id).locator("#bar")
     await d.move_to(bar, fx=0.45, ms=450)
     await page.mouse.down()

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" data-name="Layer 2" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 74 24">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #faf7f2;
+      }
+
+      .cls-2 {
+        opacity: .4;
+      }
+
+      .cls-3 {
+        fill: none;
+      }
+
+      .cls-4 {
+        clip-path: url(#clippath);
+      }
+
+      .cls-5 {
+        fill: #8e74a6;
+      }
+    </style>
+    <clipPath id="clippath">
+      <polygon class="cls-3" points="74 15.47 72.22 11.1 73.56 9.06 72.49 6.42 73.52 3.1 72.22 1.2 73.9 0 72.19 0 1.23 0 0 1.2 1.76 3.42 .35 5.55 1.76 8.97 0 11.1 2.12 16.28 0 19.15 2.12 21 .45 24 72.19 24 73.13 24 73.82 21.32 72.22 19.79 74 15.47"/>
+    </clipPath>
+  </defs>
+  <g id="Layer_4" data-name="Layer 4">
+    <g>
+      <polygon class="cls-1" points="74 15.47 72.22 11.1 73.56 9.06 72.49 6.42 73.52 3.1 72.22 1.2 73.9 0 72.19 0 1.23 0 0 1.2 1.76 3.42 .35 5.55 1.76 8.97 0 11.1 2.12 16.28 0 19.15 2.12 21 .45 24 72.19 24 73.13 24 73.82 21.32 72.22 19.79 74 15.47"/>
+      <g class="cls-4">
+        <g>
+          <g class="cls-2">
+            <rect class="cls-5" x="-13.73" y="0" width="96.7" height="3"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="-13.73" y="21" width="96.7" height="3"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="-13.73" y="7" width="96.7" height="3"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="-13.73" y="14" width="96.7" height="3"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="21" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="14" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="7" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="49" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="28" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="42" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="35" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="56" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="70" y="-3.92" width="3" height="31.83"/>
+          </g>
+          <g class="cls-2">
+            <rect class="cls-5" x="63" y="-3.92" width="3" height="31.83"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
