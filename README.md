@@ -25,9 +25,9 @@ That's it. That's the pitch. 🐣
 
 Okay, fine, a little more detail:
 
-- Every note is held up by a strip of masking tape, each one tilted a little differently, as if stuck on by hand.
+- Every note is held up by a strip of masking tape, tilted at its own random angle (up to 12° either way), as if stuck on by hand.
 - Eight soft pastels with cozy names: apricot, butter, sage, mint, dusty blue, lavender, rose, and oatmeal.
-- Each color comes in two styles: **filled** (colored paper, gingham tape) and **line** (white paper with a colored border, plain tape).
+- Each color comes in two styles: **filled** (colored paper, gingham tape) and **line** (ivory paper framed by a thick colored border, plain tape).
 - Flat paper with no clutter and the Pretendard typeface keep everything tidy.
 
 Cute, but not flimsy: it saves as you type, keeps deleted notes for 30 days, and backs up every day.
@@ -37,6 +37,8 @@ Cute, but not flimsy: it saves as you type, keeps deleted notes for 30 days, and
 - **Pinned to the desktop**: notes live on the desktop layer, so they stay visible in Show desktop.
 - **Notes and to-dos together**: start a line with `[ ] ` for a checkbox; Markdown formatting applies as you type.
 - **16 themes**: 8 colors × filled or line. New notes open in the theme you picked last.
+- **Compact size**: the first note opens at 200×200, and each new note copies the size of the note it opens beside.
+  Resize any note from its edges or corners.
 - **Multi-monitor friendly**: positions are measured from the primary monitor's top-right corner,
   so notes stay in place when you plug in or unplug another monitor or change the resolution.
 - **Trash and daily backups**: deleted notes can be restored for 30 days, and a backup is saved once a day.
@@ -64,7 +66,7 @@ The app's interface is in Korean; tray menu labels are shown below with their En
 
 | To | Do this |
 |---|---|
-| Create a note | Left-click the tray icon, or ＋ in a note's top bar (icons appear when you hover the top bar) |
+| Create a note | Left-click the tray icon, or ＋ in a note's top bar (icons appear when you hover the top bar). |
 | Make a to-do line | Type `[ ] ` at the start of a line, or press Ctrl+L |
 | Check off a to-do | Click its checkbox, or press Ctrl+Enter |
 | Format text | `# Heading`, `**bold**`, `*italic*`, `- list` (applied as you type) |
