@@ -87,10 +87,10 @@ Everything is stored in `%APPDATA%\com.sticky.note\`.
 | `notes.backup-YYYYMMDD.json` | Daily backup. The 7 most recent are kept. |
 | `sticky-note.log` | Runtime log |
 
-Note positions are stored as the distance from the primary monitor's top-right corner (`right`, `top`; file format version 3).
+Note positions are stored as the distance from the primary monitor's top-right corner (`right`, `top`; file format version 4).
 Position and size refer to the whole window, including the margin where the tape sticks out above the note.
-Older files and backups (versions 1 and 2) are converted automatically the first time they're loaded, and notes keep their place and color.
-Versions before this change can't read a version 3 file.
+Older files and backups (versions 1 to 3) are converted automatically the first time they're loaded, and notes keep their place and color.
+Versions before this change can't read a version 4 file.
 
 ## Known limitations
 
@@ -117,8 +117,8 @@ npm run tauri build -- --no-bundle     # executable only: src-tauri\target\relea
 ```
 
 - Test data folder: set the `STICKY_DATA_DIR` environment variable. When it's set, the autostart task is left untouched.
-- The icon source is `app-icon.svg`. After editing it, regenerate with `npx tauri icon app-icon.svg` (the android and ios folders can be deleted).
-- Full spec (Korean): [`docs/spec/02-SPEC.md`](docs/spec/02-SPEC.md); color, type and spacing rules: [`docs/spec/design-system.md`](docs/spec/design-system.md)
+- The icon source is `src/assets/app-icon.svg`. After editing it, regenerate with `npx tauri icon src/assets/app-icon.svg` (the android and ios folders can be deleted).
+- PRD (Korean): [`docs/spec/01-PRD.md`](docs/spec/01-PRD.md); full spec (Korean): [`docs/spec/02-SPEC.md`](docs/spec/02-SPEC.md); color, type and spacing rules: [`docs/spec/design-system.md`](docs/spec/design-system.md)
 - Design notes and decision log (Korean): [`docs/PLAN.md`](docs/PLAN.md)
 - The demo GIF (`docs/demo.gif`) is recorded from a stage page in `demo/` that runs the real note UI with English dummy data.
   The Tauri backend is mocked, so no personal notes end up in the recording.
@@ -155,3 +155,6 @@ flowchart LR
 | `src-tauri/src/lib.rs` | Commands, tray, search window, autostart, startup and shutdown |
 | `src/main.ts`, `src/editor.ts` | Note window UI, TipTap editor |
 | `src/search.ts` | Search window UI |
+| `src/styles.css`, `src/themes.css` | Note styling, colors for the 16 themes |
+| `src/assets/` | App icon source, SVG assets from the design doc (`svg/`) |
+| `docs/spec/`, `docs/design/` | PRD, spec and design rules (Korean), original design doc |

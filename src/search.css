@@ -40,7 +40,7 @@ body {
   font: inherit;
   font-size: 15px;
   color: inherit;
-  background: #faf7f2;
+  background: var(--paper);
   outline: none;
 }
 

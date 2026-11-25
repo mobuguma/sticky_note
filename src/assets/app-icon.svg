@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Sticky Note 앱 아이콘 원본. `npx tauri icon app-icon.svg`로 src-tauri/icons/를 만든다. -->
+  <!-- Sticky Note 앱 아이콘 원본. `npx tauri icon src/assets/app-icon.svg`로 src-tauri/icons/를 만든다. -->
   <defs>
     <clipPath id="paper">
       <rect x="96" y="96" width="832" height="832" rx="104" />

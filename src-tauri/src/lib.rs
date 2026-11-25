@@ -28,8 +28,8 @@ pub(crate) fn log(msg: impl AsRef<str>) {
     }
 }
 
-/// 기본 노트 크기(테이프 제외, 논리 픽셀). 상세 설계서 시안의 240×240.
-const DEFAULT_NOTE: (f64, f64) = (240.0, 240.0);
+/// 기본 노트 크기(테이프 제외, 논리 픽셀). 테이프(72×24)와 어울리게 시안(240×240)보다 작게.
+const DEFAULT_NOTE: (f64, f64) = (200.0, 200.0);
 /// 새 노트를 기존 노트 옆에 만들 때 어긋나는 거리(논리 픽셀)
 const CASCADE: f64 = 32.0;
 
@@ -553,9 +553,14 @@ pub fn run() {
                 }
             }
             // 테이프 디자인(v3): 창이 테이프 여백만큼 위로 커진다. 배율은 주 모니터 기준.
-            let tape_margin = (note_windows::TAPE_MARGIN * scale_factor(app.handle())).round() as i32;
-            if store.update(|d| d.migrate_to_tape(tape_margin)) {
+            let margin = |m: f64| (m * scale_factor(app.handle())).round() as i32;
+            if store.update(|d| d.migrate_to_tape(margin(note_windows::TAPE_MARGIN_V3))) {
                 log("store: migrated to tape design (v3)");
+            }
+            // 테이프 각도 범위 확대(v4): 테이프 여백이 커진 만큼 창이 위로 커진다.
+            let grow = margin(note_windows::TAPE_MARGIN) - margin(note_windows::TAPE_MARGIN_V3);
+            if store.update(|d| d.migrate_tape_margin(grow)) {
+                log("store: widened tape margin (v4)");
             }
             store.spawn_saver();
             spawn_daily_backup(store.clone());

@@ -24,9 +24,9 @@ pub const COLORS: [&str; 16] = [
 /// 새 노트·첫 실행의 기본 테마
 pub const DEFAULT_COLOR: &str = "yellow";
 /// 테이프 각도 범위(도). 노트를 만들 때 이 안에서 무작위로 정하고 바꾸지 않는다.
-pub const TAPE_ANGLE_MAX: f64 = 8.0;
+pub const TAPE_ANGLE_MAX: f64 = 12.0;
 
-/// -8.00 ~ +8.00도 사이의 무작위 각도(0.01도 단위).
+/// -12.00 ~ +12.00도 사이의 무작위 각도(0.01도 단위).
 pub fn random_tape_angle() -> f64 {
     let r = ulid::Ulid::generate().random();
     let max = (TAPE_ANGLE_MAX * 100.0) as i64; // 0.01도 단위
@@ -94,7 +94,7 @@ pub struct Data {
 
 impl Default for Data {
     fn default() -> Self {
-        Self { version: 3, settings: Settings::default(), notes: Vec::new() }
+        Self { version: 4, settings: Settings::default(), notes: Vec::new() }
     }
 }
 
@@ -142,6 +142,22 @@ impl Data {
         }
         self.settings.last_color = rename(&self.settings.last_color);
         self.version = 3;
+        true
+    }
+
+    /// 버전 3 파일을 버전 4로 바꾼다. 바꿨으면 true.
+    /// 테이프 각도 범위를 ±8도에서 ±12도로 넓히며 테이프 여백이 커졌다.
+    /// 노트가 화면에서 제자리에 보이도록 top을 늘어난 여백(`grow`, 물리 픽셀)만큼 올리고 height를 늘린다.
+    /// 이미 정해진 테이프 각도는 그대로 둔다.
+    pub fn migrate_tape_margin(&mut self, grow: i32) -> bool {
+        if self.version != 3 {
+            return false;
+        }
+        for n in &mut self.notes {
+            n.top -= grow;
+            n.height += grow;
+        }
+        self.version = 4;
         true
     }
 
@@ -508,7 +524,7 @@ mod tests {
         let text = serde_json::to_string(&d).unwrap();
         assert!(text.contains("\"right\":260") && text.contains("\"top\":100"));
         assert!(!text.contains("\"x\"") && !text.contains("\"y\""));
-        assert_eq!(Data::default().version, 3);
+        assert_eq!(Data::default().version, 4);
     }
 
     const V2_FILE: &str = r#"{
@@ -542,6 +558,22 @@ mod tests {
         // 한 번만 바꾼다
         assert!(!d.migrate_to_tape(23));
         assert_eq!(d.note("a").unwrap().top, 77);
+    }
+
+    #[test]
+    fn v3_widens_tape_margin() {
+        let mut d: Data = serde_json::from_str(V2_FILE).unwrap();
+        assert!(!d.migrate_tape_margin(2), "버전 2는 먼저 버전 3을 거친다");
+        assert!(d.migrate_to_tape(23));
+        let angle = d.note("a").unwrap().tape_angle;
+        assert!(d.migrate_tape_margin(2));
+        assert_eq!(d.version, 4);
+        let a = d.note("a").unwrap();
+        assert_eq!((a.top, a.height, a.width, a.right), (75, 265, 300, 10));
+        assert_eq!(a.tape_angle, angle, "각도는 그대로");
+        // 한 번만 바꾼다
+        assert!(!d.migrate_tape_margin(2));
+        assert_eq!(d.note("a").unwrap().top, 75);
     }
 
     #[test]

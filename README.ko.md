@@ -85,10 +85,10 @@ npm run tauri build
 | `notes.backup-YYYYMMDD.json` | 하루 한 번 만드는 백업. 최근 7개를 남깁니다. |
 | `sticky-note.log` | 실행 로그 |
 
-노트 위치는 주 모니터 오른쪽 위 모서리에서 잰 거리(`right`, `top`)로 저장합니다(파일 형식 버전 3).
+노트 위치는 주 모니터 오른쪽 위 모서리에서 잰 거리(`right`, `top`)로 저장합니다(파일 형식 버전 4).
 위치와 크기는 노트 위로 튀어나온 테이프 여백까지 포함한 창 기준입니다.
-예전 파일과 백업(버전 1·2)은 처음 불러올 때 자동으로 바뀌고, 노트는 같은 자리·같은 색으로 보입니다.
-이 변경 이전 버전의 앱은 버전 3 파일을 읽지 못합니다.
+예전 파일과 백업(버전 1~3)은 처음 불러올 때 자동으로 바뀌고, 노트는 같은 자리·같은 색으로 보입니다.
+이 변경 이전 버전의 앱은 버전 4 파일을 읽지 못합니다.
 
 ## 알려진 제약
 
@@ -115,8 +115,8 @@ npm run tauri build -- --no-bundle     # 실행 파일만: src-tauri\target\rele
 ```
 
 - 테스트용 데이터 폴더: 환경변수 `STICKY_DATA_DIR`. 지정하면 자동 실행 작업은 건드리지 않습니다.
-- 아이콘 원본은 `app-icon.svg`. 바꾼 뒤 `npx tauri icon app-icon.svg`로 다시 만듭니다(android·ios 폴더는 지워도 됩니다).
-- 전체 스펙: [`docs/spec/02-SPEC.md`](docs/spec/02-SPEC.md), 색·글꼴·간격 원칙: [`docs/spec/design-system.md`](docs/spec/design-system.md)
+- 아이콘 원본은 `src/assets/app-icon.svg`. 바꾼 뒤 `npx tauri icon src/assets/app-icon.svg`로 다시 만듭니다(android·ios 폴더는 지워도 됩니다).
+- PRD: [`docs/spec/01-PRD.md`](docs/spec/01-PRD.md), 전체 스펙: [`docs/spec/02-SPEC.md`](docs/spec/02-SPEC.md), 색·글꼴·간격 원칙: [`docs/spec/design-system.md`](docs/spec/design-system.md)
 - 설계와 결정 기록: [`docs/PLAN.md`](docs/PLAN.md)
 - 데모 GIF(`docs/demo.gif`)는 `demo/`의 무대 페이지에서 실제 노트 UI를 영어 더미 데이터로 띄워 녹화합니다.
   Tauri 백엔드는 흉내만 내므로 개인 노트가 들어가지 않습니다.
@@ -153,3 +153,6 @@ flowchart LR
 | `src-tauri/src/lib.rs` | 커맨드, 트레이, 검색 창, 자동 실행, 시작·종료 |
 | `src/main.ts`, `src/editor.ts` | 노트 창 UI, TipTap 편집기 |
 | `src/search.ts` | 검색 창 UI |
+| `src/styles.css`, `src/themes.css` | 노트 모양, 테마 16종 색 |
+| `src/assets/` | 앱 아이콘 원본, 설계서에서 뽑은 SVG 에셋(`svg/`) |
+| `docs/spec/`, `docs/design/` | PRD · 스펙 · 디자인 원칙, 상세 설계서 원본 |

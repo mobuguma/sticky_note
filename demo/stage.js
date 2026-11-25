@@ -2,7 +2,7 @@
 // Rust 백엔드(lib.rs·store.rs·note_windows.rs)가 하던 일을 아주 단순하게 흉내 낸다.
 // 노트 내용은 전부 영어 더미 데이터다.
 
-const COLLAPSED_HEIGHT = 46; // note_windows.rs COLLAPSED_HEIGHT (테이프 여백 18 + 상단 바 28)
+const COLLAPSED_HEIGHT = 48; // note_windows.rs COLLAPSED_HEIGHT (테이프 여백 20 + 상단 바 28)
 const CASCADE = 24;
 
 const desktop = document.getElementById("desktop");
@@ -54,8 +54,8 @@ function addNote(data) {
   const id = `demo${++seq}`;
   const frame = document.createElement("iframe");
   frame.dataset.id = id;
-  // 테이프 각도는 만들 때 -8~+8도에서 정한다(store.rs random_tape_angle)
-  const tapeAngle = Math.round((Math.random() * 16 - 8) * 100) / 100;
+  // 테이프 각도는 만들 때 -12~+12도에서 정한다(store.rs random_tape_angle)
+  const tapeAngle = Math.round((Math.random() * 24 - 12) * 100) / 100;
   const n = { id, collapsed: false, updated: Date.now() + seq, tapeAngle, ...data, frame };
   notes.set(id, n);
   frame.style.zIndex = String(++z);

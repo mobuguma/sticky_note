@@ -1,8 +1,13 @@
 /* 노트 테마: 8색 × 2형. 상세 설계서 2쪽.
    - 채움형 `<색>`: 노트가 색 바탕, 체크무늬 테이프, 속이 찬 진한 색 점
-   - 라인형 `<색>-line`: 노트가 #faf7f2 바탕에 2px 색 테두리, 단색 테이프, 속이 빈 원
+   - 라인형 `<색>-line`: 노트가 아이보리(--paper) 바탕에 4px 색 테두리, 단색 테이프, 속이 빈 원
    색마다 연한(light)·중간(mid)·진한(dark) 세 단계를 쓴다. 키 목록은 store.rs COLORS와 맞춘다.
    data-color가 붙은 요소(노트 창의 :root, 팔레트 칸, 검색 결과 점)에 변수가 정해진다. */
+
+/* 기본 배경(아이보리). 설계서 시안은 #faf7f2인데, 바탕화면 위에서 희게 떠 보여 채도를 조금 올렸다. */
+:root {
+  --paper: #fbf6e6;
+}
 
 [data-color^="peach"] { --light: #f8d5c2; --mid: #f0b99e; --dark: #d9765a; }
 [data-color^="yellow"] { --light: #fbe8ad; --mid: #f3d483; --dark: #e0ad48; }
@@ -17,7 +22,8 @@
 [data-color] {
   --bg: var(--light);
   --frame: transparent;
-  --tape-base: #faf7f2;
+  --frame-width: 0px;
+  --tape-base: var(--paper);
   --tape-stripe: var(--dark);
   --dot-fill: var(--dark);
   --dot-ring: var(--dark);
@@ -25,12 +31,19 @@
 
 /* 라인형 */
 [data-color$="-line"] {
-  --bg: #faf7f2;
+  --bg: var(--paper);
   --frame: var(--light);
+  /* 설계서 시안은 2px. 바탕화면 위에서 너무 가늘어 보여 4px로 키움 */
+  --frame-width: 4px;
   --tape-base: var(--mid);
   --tape-stripe: transparent;
-  --dot-fill: #faf7f2;
+  --dot-fill: var(--paper);
   --dot-ring: var(--mid);
+}
+
+/* 베이지는 연한 색(#f7eddf)이 아이보리 바탕과 거의 같아 테두리가 보이지 않는다. 테두리만 중간 색으로. */
+[data-color="beige-line"] {
+  --frame: var(--mid);
 }
 
 /* 색상 아이콘(12px 상자 안 지름 11px 원). 채움형은 진한 색 점, 라인형은 중간 색 2px 고리. */

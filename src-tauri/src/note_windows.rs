@@ -39,10 +39,12 @@ pub struct NoteWindows {
 }
 
 /// 노트 창 맨 위에서 노트 사각형 위 끝까지의 여백(논리 픽셀). 테이프가 노트 위로 튀어나오는 자리다.
-/// 테이프(72×24)는 노트 위 끝에 세로 가운데가 오도록 붙고 ±8도까지 기운다.
-/// 기운 테이프 높이의 절반 = (72·sin8° + 24·cos8°) / 2 ≈ 16.9 → 18.
+/// 테이프(72×24)는 노트 위 끝에 세로 가운데가 오도록 붙고 ±12도까지 기운다(store::TAPE_ANGLE_MAX).
+/// 기운 테이프 높이의 절반 = (72·sin12° + 24·cos12°) / 2 ≈ 19.2 → 20.
 /// 창 크기·위치와 저장되는 값은 모두 이 여백을 포함한 창 기준이다. styles.css의 --tape-margin과 맞춘다.
-pub const TAPE_MARGIN: f64 = 18.0;
+pub const TAPE_MARGIN: f64 = 20.0;
+/// 버전 3 파일의 테이프 여백(±8도 시절). 버전 4로 바꿀 때 늘어난 만큼만 창을 키운다.
+pub const TAPE_MARGIN_V3: f64 = 18.0;
 /// 테이프 크기(논리 픽셀). 노트 크기와 상관없이 고정.
 pub const TAPE_SIZE: (f64, f64) = (72.0, 24.0);
 /// 상단 바 높이(논리 픽셀)
@@ -698,17 +700,18 @@ mod tests {
 
     #[test]
     fn tape_is_centered_on_note_top_edge() {
-        // 각도 0, 배율 1, 창 폭 240: 테이프는 x 84~156, y 6~30 (노트 위 끝 y=18이 테이프 세로 가운데)
+        // 각도 0, 배율 1, 창 폭 240: 테이프는 x 84~156, y 8~32 (노트 위 끝 y=20이 테이프 세로 가운데)
         let p = tape_polygon(240, 1.0, 0.0);
         let (xs, ys): (Vec<i32>, Vec<i32>) = p.iter().copied().unzip();
         assert_eq!((*xs.iter().min().unwrap(), *xs.iter().max().unwrap()), (84, 156));
-        assert_eq!((*ys.iter().min().unwrap(), *ys.iter().max().unwrap()), (6, 30));
+        assert_eq!((*ys.iter().min().unwrap(), *ys.iter().max().unwrap()), (8, 32));
     }
 
     #[test]
     fn tilted_tape_stays_inside_margin() {
-        // ±8도로 기울어도 창 위 끝(y=0) 밖으로 나가지 않는다. 여러 배율에서.
-        for angle in [-8.0, 8.0] {
+        // 가장 많이 기울어도 창 위 끝(y=0) 밖으로 나가지 않는다. 여러 배율에서.
+        let max = crate::store::TAPE_ANGLE_MAX;
+        for angle in [-max, max] {
             for scale in [1.0, 1.25, 1.5, 2.0] {
                 let w = (240.0 * scale) as i32;
                 let p = tape_polygon(w, scale, angle);
