@@ -8,6 +8,7 @@
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app)
 [![Rust](https://img.shields.io/badge/Rust-2024-000?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Notes sit on the desktop layer: above your desktop icons, below regular app windows.
 They never cover the window you're working in, and they stay put when you press Win+D (Show desktop).
@@ -160,3 +161,7 @@ flowchart LR
 | `src/styles.css`, `src/themes.css` | Note styling, colors for the 16 themes |
 | `src/assets/` | App icon source, SVG assets from the design doc (`svg/`) |
 | `docs/spec/`, `docs/design/` | PRD, spec and design rules (Korean), original design doc |
+
+## License
+
+[MIT](LICENSE) © leewongjin

@@ -8,6 +8,7 @@
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app)
 [![Rust](https://img.shields.io/badge/Rust-2024-000?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 노트는 바탕화면 아이콘 위, 일반 앱 창 아래에 붙어 있습니다.
 다른 창을 가리지 않고, Win+D(바탕화면 보기)를 눌러도 사라지지 않습니다.
@@ -158,3 +159,7 @@ flowchart LR
 | `src/styles.css`, `src/themes.css` | 노트 모양, 테마 16종 색 |
 | `src/assets/` | 앱 아이콘 원본, 설계서에서 뽑은 SVG 에셋(`svg/`) |
 | `docs/spec/`, `docs/design/` | PRD · 스펙 · 디자인 원칙, 상세 설계서 원본 |
+
+## 라이선스
+
+[MIT](LICENSE) © leewongjin
