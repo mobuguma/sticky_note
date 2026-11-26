@@ -584,7 +584,7 @@ pub fn spawn_watchdog(app: AppHandle, store: Arc<Store>) {
                             }
                         }
                     });
-                } else if desktop_layer::diag(hwnd, mode).above_defview == Some(false) {
+                } else if desktop_layer::above_defview(hwnd, desktop_layer::hwnd_from_raw(host_raw)) == Some(false) {
                     desktop_layer::raise_within_host(hwnd);
                 }
             }

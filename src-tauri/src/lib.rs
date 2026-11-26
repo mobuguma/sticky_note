@@ -1,4 +1,4 @@
-//! Sticky Note — 1단계: 편집기, 자동 저장·복원, 여러 노트 창.
+//! Sticky Note — Windows 바탕화면에 붙여 두는 메모·할 일 노트.
 
 #[cfg(windows)]
 mod autostart;
@@ -479,12 +479,6 @@ fn raise_note(windows: State<NoteWindows>, id: String) {
     }
 }
 
-#[tauri::command]
-fn diag(windows: State<NoteWindows>, id: String) -> Option<desktop_layer::Diag> {
-    let h = windows.hwnd_of(&id)?;
-    Some(desktop_layer::diag(desktop_layer::hwnd_from_raw(h), desktop_layer::Mode::from_env()))
-}
-
 /// 하루 한 번 notes.json을 백업한다(최근 7개 보관). 시작할 때 한 번, 그 뒤로 1시간마다 날짜를 확인한다.
 const BACKUP_KEEP: usize = 7;
 
@@ -537,7 +531,7 @@ pub fn run() {
             None,
         ))
         .manage(NoteWindows::default())
-        .invoke_handler(tauri::generate_handler![get_note, set_content, set_color, new_note, delete_note, raise_note, drag_begin, drag_move, drag_end, resize_begin, resize_move, resize_end, set_collapsed, search_notes, hide_search, focus_note, diag])
+        .invoke_handler(tauri::generate_handler![get_note, set_content, set_color, new_note, delete_note, raise_note, drag_begin, drag_move, drag_end, resize_begin, resize_move, resize_end, set_collapsed, search_notes, hide_search, focus_note])
         .setup(|app| {
             let dir = std::env::var_os("STICKY_DATA_DIR")
                 .map(PathBuf::from)

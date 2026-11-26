@@ -7,14 +7,12 @@
 //! 두 경우 모두 "`SHELLDLL_DefView`의 부모"를 호스트로 삼아 노트를 그 자식으로 붙이고,
 //! Z-order를 `SHELLDLL_DefView` 위로 둔다.
 
-use serde::Serialize;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, w};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// WS_POPUP → WS_CHILD로 바꾸고 호스트의 자식으로 붙인다.
     Child,
@@ -132,7 +130,7 @@ pub fn attach(note: HWND, host: HWND, mode: Mode, rect: RECT) -> windows::core::
 }
 
 /// 노트가 호스트의 자식들 중 `SHELLDLL_DefView`보다 위에 있는지.
-fn above_defview(note: HWND, host: HWND) -> Option<bool> {
+pub fn above_defview(note: HWND, host: HWND) -> Option<bool> {
     unsafe {
         let mut cur = GetWindow(host, GW_CHILD).ok()?;
         loop {
@@ -355,44 +353,6 @@ pub fn screen_rect(h: HWND) -> Option<RECT> {
     let mut r = RECT::default();
     unsafe { GetWindowRect(h, &mut r).ok()? };
     Some(r)
-}
-
-#[derive(Serialize)]
-pub struct Diag {
-    pub mode: Mode,
-    pub hwnd: isize,
-    pub parent: Option<isize>,
-    pub parent_class: Option<String>,
-    pub host: Option<isize>,
-    pub host_class: Option<String>,
-    pub attached: bool,
-    pub above_defview: Option<bool>,
-    pub visible: bool,
-    pub iconic: bool,
-    pub is_child_style: bool,
-    pub rect: Option<[i32; 4]>,
-}
-
-pub fn diag(note: HWND, mode: Mode) -> Diag {
-    let parent = parent_of(note);
-    let host = find_host();
-    unsafe {
-        let style = GetWindowLongPtrW(note, GWL_STYLE);
-        Diag {
-            mode,
-            hwnd: raw(note),
-            parent: parent.map(raw),
-            parent_class: parent.map(class_name),
-            host: host.map(raw),
-            host_class: host.map(class_name),
-            attached: parent.is_some() && parent == host,
-            above_defview: host.and_then(|h| above_defview(note, h)),
-            visible: IsWindowVisible(note).as_bool(),
-            iconic: IsIconic(note).as_bool(),
-            is_child_style: style & WS_CHILD.0 as isize != 0,
-            rect: screen_rect(note).map(|r| [r.left, r.top, r.right, r.bottom]),
-        }
-    }
 }
 
 #[cfg(test)]
