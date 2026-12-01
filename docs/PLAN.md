@@ -355,7 +355,7 @@ Rust `windows` crate로 직접 구현해 `desktop_layer.rs` 모듈 하나에 모
 | 항목 | 내용 |
 |---|---|
 | 이름 | **Sticky Note** 그대로 |
-| 아이콘 | 노란 메모지 + 체크된 줄·빈 줄. 원본 `src/assets/app-icon.svg` → `npx tauri icon`으로 생성(android·ios 폴더 삭제). 32px에서도 형태가 보이는 것을 확인 |
+| 아이콘 | 오른쪽 아래 모서리가 접힌 노란 메모지 + 글 줄 세 개. 원본 `src/assets/app-icon.svg` → `npx tauri icon`으로 생성(android·ios 폴더 삭제). 32px에서도 형태가 보이는 것을 확인 |
 | 설치 파일 | NSIS, **현재 사용자 설치**(관리자 권한 불필요), 한국어 설치 화면. `npm run tauri build` → `src-tauri\target\release\bundle\nsis\Sticky Note_0.1.0_x64-setup.exe`(1.6MB). 설치 위치 `%LOCALAPPDATA%\Sticky Note`, 시작 메뉴 바로가기와 제거 프로그램이 함께 설치됨 |
 | 자동 백업 | 시작할 때와 그 뒤 1시간마다 확인해서, 오늘 날짜 백업이 없으면 `notes.backup-YYYYMMDD.json`을 만든다. 최근 7개만 남긴다(단위 테스트). 백업 전에 저장되지 않은 변경을 먼저 쓴다 |
 | 보안 | `withGlobalTauri: false`, CSP 적용(`script-src 'self'` 등). 노트·검색 창이 정상 동작하는 것을 확인 |
